@@ -1,0 +1,1808 @@
+import { useState, useEffect, useCallback } from "react";
+
+// ─── HELPERS ────────────────────────────────────────────────────────────────
+
+const terbilang = (angka) => {
+  angka = Math.round(angka);
+  if (isNaN(angka) || angka === 0) return angka === 0 ? "Nol" : "-";
+  const huruf = ["","Satu","Dua","Tiga","Empat","Lima","Enam","Tujuh","Delapan","Sembilan","Sepuluh","Sebelas"];
+  const hitung = (n) => {
+    if (n < 12) return " " + huruf[n];
+    if (n < 20) return hitung(n - 10) + " Belas";
+    if (n < 100) return hitung(Math.floor(n / 10)) + " Puluh" + hitung(n % 10);
+    if (n < 200) return " Seratus" + hitung(n % 100);
+    if (n < 1000) return hitung(Math.floor(n / 100)) + " Ratus" + hitung(n % 100);
+    if (n < 2000) return " Seribu" + hitung(n % 1000);
+    if (n < 1000000) return hitung(Math.floor(n / 1000)) + " Ribu" + hitung(n % 1000);
+    return " " + n.toString();
+  };
+  return hitung(angka).trim();
+};
+
+const getKeterangan = (nilai, kkm) => {
+  const n = parseFloat(nilai), k = parseFloat(kkm);
+  if (isNaN(n) || isNaN(k)) return "-";
+  if (n < k)   return "Perlu Bimbingan";
+  if (n >= 90) return "Sangat Baik";
+  if (n >= 80) return "Baik";
+  return "Cukup";
+};
+// Sangat Baik = 90-100 | Baik = 80-89 | Cukup = KKM s.d 79 | Perlu Bimbingan = di bawah KKM
+
+const formatTanggal = (ds) => {
+  if (!ds) return "";
+  return new Date(ds).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+};
+
+const toTitle = (s) => s ? s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : "";
+
+const singkatNama = (nama) => {
+  if (!nama) return "";
+  const kata = nama.trim().split(/\s+/);
+  if (kata.length <= 2) return nama;
+  return kata.slice(0, 2).join(" ") + " " + kata.slice(2).map(k => k[0].toUpperCase() + ".").join(" ");
+};
+
+const KELAS_LIST = ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];
+const SEMESTER_LIST = ["I (Ganjil)", "II (Genap)"];
+const TAHUN_LIST = ["2024/2025","2025/2026","2026/2027","2027/2028","2028/2029","2029/2030"];
+const PARAREL_LIST = ["", ...Array.from({length:26}, (_,i) => String.fromCharCode(65+i))];
+
+
+// ─── KONSTANTA PAUD ──────────────────────────────────────────────────────────
+
+const ASPEK_PAUD = [
+  { key:"nam",   label:"Nilai Agama & Moral", icon:"🕌" },
+  { key:"kognitif", label:"Kognitif", icon:"🧠" },
+  { key:"bahasa", label:"Bahasa", icon:"💬" },
+  { key:"fisik",  label:"Fisik Motorik", icon:"🏃" },
+  { key:"sosem",  label:"Sosial Emosional", icon:"❤️" },
+  { key:"seni",   label:"Seni", icon:"🎨" },
+];
+
+const SKALA_PAUD = {
+  BSB: { label:"Berkembang Sangat Baik",   singkat:"BSB", warna:"#15803d", bg:"#dcfce7" },
+  BSH: { label:"Berkembang Sesuai Harapan",singkat:"BSH", warna:"#1d4ed8", bg:"#dbeafe" },
+  MB:  { label:"Mulai Berkembang",          singkat:"MB",  warna:"#92400e", bg:"#fef3c7" },
+  BB:  { label:"Belum Berkembang",          singkat:"BB",  warna:"#dc2626", bg:"#fee2e2" },
+};
+
+const NARASI_PAUD = {
+  nam: {
+    BSB: "Anak sudah mampu secara mandiri mengenal dan mempraktikkan nilai-nilai agama dan moral dalam kehidupan sehari-hari dengan sangat baik, termasuk berdoa, bersyukur, dan berperilaku jujur serta kasih sayang.",
+    BSH: "Anak sudah dapat mengenal dan mempraktikkan nilai-nilai agama dan moral sesuai harapan, seperti berdoa sebelum/sesudah kegiatan, mengucap salam, dan menunjukkan perilaku baik.",
+    MB:  "Anak mulai mengenal nilai-nilai agama dan moral namun masih memerlukan bimbingan dan pengingat dari guru dalam mempraktikkannya sehari-hari.",
+    BB:  "Anak belum menunjukkan kemampuan mengenal nilai-nilai agama dan moral secara mandiri dan masih membutuhkan bimbingan penuh dari guru.",
+  },
+  kognitif: {
+    BSB: "Anak mampu berpikir secara kritis dan kreatif, mengenal konsep bilangan, bentuk, ukuran, pola, dan mampu memecahkan masalah sederhana secara mandiri dengan sangat baik.",
+    BSH: "Anak sudah dapat mengenal konsep bilangan, bentuk, dan ukuran sesuai harapan, serta mampu memecahkan masalah sederhana dengan sedikit bantuan.",
+    MB:  "Anak mulai mengenal konsep bilangan dan bentuk sederhana namun masih memerlukan bimbingan dalam menerapkannya pada kegiatan sehari-hari.",
+    BB:  "Anak belum menunjukkan kemampuan kognitif yang diharapkan dan masih memerlukan bimbingan penuh dalam mengenal konsep-konsep dasar.",
+  },
+  bahasa: {
+    BSB: "Anak mampu berkomunikasi dengan sangat baik, memahami dan mengungkapkan perasaan/pikiran secara lisan dengan kosakata yang kaya, serta menunjukkan ketertarikan pada kegiatan membaca dan menulis.",
+    BSH: "Anak sudah dapat berkomunikasi dengan baik, memahami instruksi sederhana, dan mengungkapkan pikiran/perasaan dengan kalimat yang cukup jelas.",
+    MB:  "Anak mulai dapat berkomunikasi dan memahami instruksi sederhana, namun kosakata masih terbatas dan masih memerlukan dorongan dalam mengungkapkan diri.",
+    BB:  "Anak belum menunjukkan kemampuan berkomunikasi yang diharapkan dan masih memerlukan bimbingan penuh dalam pengembangan bahasa.",
+  },
+  fisik: {
+    BSB: "Anak menunjukkan kemampuan motorik kasar dan halus yang sangat baik — terampil dalam berlari, melompat, menggunting, dan menulis, serta menjaga keselamatan diri secara mandiri.",
+    BSH: "Anak sudah dapat melakukan gerakan motorik kasar dan halus sesuai harapan, seperti berlari, melompat, dan menggunakan alat tulis dengan cukup baik.",
+    MB:  "Anak mulai menunjukkan kemampuan motorik namun masih memerlukan bimbingan dalam beberapa kegiatan fisik dan koordinasi gerakan.",
+    BB:  "Anak belum menunjukkan kemampuan motorik kasar dan halus yang diharapkan dan masih memerlukan bimbingan serta latihan intensif.",
+  },
+  sosem: {
+    BSB: "Anak menunjukkan kemampuan sosial emosional yang sangat baik — mampu bekerja sama, berbagi, mengelola emosi, dan berinteraksi positif dengan teman sebaya dan orang dewasa secara mandiri.",
+    BSH: "Anak sudah dapat berinteraksi sosial dan mengelola emosi sesuai harapan, mau berbagi, bergiliran, dan menunjukkan empati terhadap orang lain.",
+    MB:  "Anak mulai menunjukkan kemampuan sosial dan pengelolaan emosi, namun masih memerlukan bimbingan dalam situasi tertentu seperti konflik atau pengendalian diri.",
+    BB:  "Anak belum menunjukkan kemampuan sosial emosional yang diharapkan dan masih memerlukan pendampingan intensif dari guru.",
+  },
+  seni: {
+    BSB: "Anak menunjukkan kreativitas dan ekspresi seni yang sangat baik melalui kegiatan menggambar, mewarnai, bernyanyi, dan bermain peran secara mandiri dan penuh antusias.",
+    BSH: "Anak sudah dapat mengekspresikan diri melalui berbagai kegiatan seni sesuai harapan, termasuk menggambar, mewarnai, dan bernyanyi dengan cukup baik.",
+    MB:  "Anak mulai menunjukkan minat terhadap kegiatan seni namun masih memerlukan dorongan dan bimbingan dalam mengekspresikan diri.",
+    BB:  "Anak belum menunjukkan kemampuan seni yang diharapkan dan masih memerlukan bimbingan penuh dalam kegiatan seni.",
+  },
+};
+
+// ─── PARSE PASTE ─────────────────────────────────────────────────────────────
+
+function parsePaste(text) {
+  // Hanya ambil NIS, NISN, NAMA — nilai diisi di tab Olah Nilai
+  if (!text.trim()) return { students: [] };
+  const lines = text.trim().split(/\r\n|\n|\r/);
+  const students = [];
+  for (let i = 0; i < lines.length; i++) {
+    const cells = lines[i].split("\t").map(c => c.trim());
+    if (cells.every(c => !c)) continue;
+    // Skip baris header jika ada (tidak mengandung angka di kolom 1 atau 2)
+    if (i === 0 && (isNaN(cells[0]) || cells[0] === "")) continue;
+    students.push({ nis: cells[0] || "-", nisn: cells[1] || "-", nama: cells[2] || "-", grades: {} });
+  }
+  return { students };
+}
+
+// ─── STATS ───────────────────────────────────────────────────────────────────
+
+function enrichStudents(students, mapelHeaders) {
+  const enriched = students.map((std, idx) => {
+    let total = 0, count = 0;
+    mapelHeaders.forEach(m => {
+      const v = parseFloat(std.grades[m]);
+      if (!isNaN(v)) { total += v; count++; }
+    });
+    const avg = count > 0 ? total / count : 0;
+    return { ...std, originalIndex: idx, total, avg };
+  });
+  const sorted = [...enriched].sort((a, b) => b.avg - a.avg);
+  return enriched.map(s => ({ ...s, rank: sorted.findIndex(x => x.originalIndex === s.originalIndex) + 1 }));
+}
+
+function subjectStats(students, mapelHeaders) {
+  const stats = {};
+  mapelHeaders.forEach(m => {
+    let sum = 0, count = 0, max = -Infinity, min = Infinity;
+    students.forEach(s => {
+      const v = parseFloat(s.grades[m]);
+      if (!isNaN(v)) { sum += v; count++; if (v > max) max = v; if (v < min) min = v; }
+    });
+    stats[m] = { avg: count > 0 ? Math.round(sum / count) : 0, max: max !== -Infinity ? max : 0, min: min !== Infinity ? min : 0 };
+  });
+  return stats;
+}
+
+// ─── PRINT HELPERS ──────────────────────────────────────────────────────────
+
+function injectPrintLibs() {
+  // Print via window.print() — tidak butuh library eksternal
+}
+
+
+// Skala & deskripsi sikap otomatis
+const SKALA_SIKAP = {
+  A: "Sangat Baik",
+  B: "Baik",
+  C: "Cukup",
+  D: "Perlu Bimbingan",
+};
+
+const DESKRIPSI_SPIRITUAL = {
+  A: "Sangat baik dalam meminta dan memberi maaf, mengucapkan Bismillah dan Alhamdulillah mengawali dan mengakhiri pekerjaan, mengucapkan salam bila bertemu dan berpisah, pelaksanaan ibadah, dan perilaku syukur.",
+  B: "Baik dalam meminta dan memberi maaf, mengucapkan Bismillah dan Alhamdulillah mengawali dan mengakhiri pekerjaan, mengucapkan salam bila bertemu dan berpisah, pelaksanaan ibadah, dan perilaku syukur.",
+  C: "Cukup dalam meminta dan memberi maaf, mengucapkan Bismillah dan Alhamdulillah mengawali dan mengakhiri pekerjaan, mengucapkan salam bila bertemu dan berpisah, pelaksanaan ibadah, dan perilaku syukur.",
+  D: "Perlu bimbingan dalam meminta dan memberi maaf, mengucapkan Bismillah dan Alhamdulillah mengawali dan mengakhiri pekerjaan, mengucapkan salam bila bertemu dan berpisah, pelaksanaan ibadah, dan perilaku syukur.",
+};
+
+const DESKRIPSI_SOSIAL = {
+  A: "Sangat baik dalam sopan santun, tanggung jawab, percaya diri, ketelitian, disiplin, dan perilaku jujur.",
+  B: "Baik dalam sopan santun, tanggung jawab, percaya diri, ketelitian, disiplin, dan perilaku jujur.",
+  C: "Cukup dalam sopan santun, tanggung jawab, percaya diri, ketelitian, disiplin, dan perilaku jujur.",
+  D: "Perlu bimbingan dalam sopan santun, tanggung jawab, percaya diri, ketelitian, disiplin, dan perilaku jujur.",
+};
+
+// ─── MAIN APP ────────────────────────────────────────────────────────────────
+export default function App() {
+  useEffect(() => {}, []);
+
+  // Identitas
+  const [sekolah, setSekolah] = useState("");
+  const [kota, setKota] = useState("");
+  const [guru, setGuru] = useState("");
+  const [nip, setNip] = useState("");
+  const [kepsek, setKepsek] = useState("");
+  const [nipKepsek, setNipKepsek] = useState("");
+
+  // Periode
+  const [kelas, setKelas] = useState("");
+  const [pararel, setPararel] = useState("");
+  const [semester, setSemester] = useState("");
+  const [tahun, setTahun] = useState("");
+  const [tanggal, setTanggal] = useState("");
+
+  // Data
+  const [rawText, setRawText] = useState("");
+  const [students, setStudents] = useState([]);
+  const [headers, setHeaders] = useState([]);
+  const [kkm, setKkm] = useState({});
+
+  // Prestasi & Pesan per siswa
+  const [extraData, setExtraData] = useState({});
+  const handleExtraData = (idx, field, val) => {
+    setExtraData(prev => ({ ...prev, [idx]: { ...(prev[idx]||{}), [field]: val } }));
+  };
+
+  const [newMapelInput, setNewMapelInput] = useState("");
+  const [jumlahEkskul, setJumlahEkskul] = useState(2);
+  const [jumlahPrestasi, setJumlahPrestasi] = useState(1);
+
+
+  // Olah Nilai lengkap: { [mapel]: { [siswaIdx]: { af:[...], sh:[...], sts:"", sas:"" } } }
+  const [nilaiData, setNilaiData] = useState({});
+  const [jumlahAF, setJumlahAF] = useState(6);
+  const [jumlahSH, setJumlahSH] = useState(6);
+
+  // Bobot (%)
+  const [bobotAF, setBobotAF]   = useState(40);
+  const [bobotSH, setBobotSH]   = useState(30);
+  const [bobotSTS, setBobotSTS] = useState(15);
+  const [bobotSAS, setBobotSAS] = useState(15);
+
+  const emptyNilai = (nAF, nSH) => ({
+    af:  Array(nAF).fill(""),
+    sh:  Array(nSH).fill(""),
+    sts: "",
+    sas: "",
+  });
+
+  const getNilaiSiswa = (mapel, si) =>
+    nilaiData?.[mapel]?.[si] || emptyNilai(jumlahAF, jumlahSH);
+
+  const setNilaiSiswa = (mapel, si, field, val, idx = null) => {
+    setNilaiData(prev => {
+      const mapelData = { ...(prev[mapel] || {}) };
+      const siswaData = { ...getNilaiSiswa(mapel, si) };
+      if ((field === "af" || field === "sh") && idx !== null) {
+        const arr = [...(siswaData[field] || [])];
+        arr[idx] = val;
+        siswaData[field] = arr;
+      } else {
+        siswaData[field] = val;
+      }
+      mapelData[si] = siswaData;
+      return { ...prev, [mapel]: mapelData };
+    });
+  };
+
+  const rataArr = (arr) => {
+    const valid = arr.map(v => parseFloat(v)).filter(v => !isNaN(v));
+    return valid.length > 0 ? valid.reduce((a,b) => a+b, 0) / valid.length : null;
+  };
+
+  const hitungNilaiAkhir = (mapel, si) => {
+    const d = getNilaiSiswa(mapel, si);
+    const rAF  = rataArr(d.af  || []);
+    const rSH  = rataArr(d.sh  || []);
+    const vSTS = parseFloat(d.sts);
+    const vSAS = parseFloat(d.sas);
+    const parts = [];
+    if (rAF  !== null)  parts.push({ v: rAF,  b: bobotAF  });
+    if (rSH  !== null)  parts.push({ v: rSH,  b: bobotSH  });
+    if (!isNaN(vSTS))   parts.push({ v: vSTS, b: bobotSTS });
+    if (!isNaN(vSAS))   parts.push({ v: vSAS, b: bobotSAS });
+    if (parts.length === 0) return null;
+    const totalB = parts.reduce((a,p) => a+p.b, 0);
+    const total  = parts.reduce((a,p) => a+p.v*p.b, 0);
+    return Math.round(total / totalB);
+  };
+
+  const handleTerapkanNilai = () => {
+    if (students.length === 0 || headers.length === 0) return;
+    const updated = students.map((std, si) => {
+      const grades = { ...std.grades };
+      headers.forEach(m => {
+        const hasil = hitungNilaiAkhir(m, si);
+        if (hasil !== null) grades[m] = String(hasil);
+      });
+      return { ...std, grades };
+    });
+    setStudents(updated);
+    showToast("✅ Nilai akhir berhasil diterapkan ke rapor!");
+    setActiveTab("tabel");
+  };
+
+
+  // UI State
+  const [activeTab, setActiveTab] = useState("input");
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [toast, setToast] = useState("");
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState("");
+  const [archives, setArchives] = useState([]);
+  const [showArchive, setShowArchive] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+
+  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(""), 3200); };
+
+  const handlePaste = useCallback((text) => {
+    setRawText(text);
+    const { students: s } = parsePaste(text);
+    setStudents(s);
+    setSelectedIdx(0);
+    if (s.length > 0) { showToast(`✅ ${s.length} siswa berhasil dimuat. Tambahkan mata pelajaran di bawah.`); }
+  }, []);
+
+  const handleEditStudent = (idx, field, val, isGrade = false) => {
+    setStudents(prev => {
+      const next = [...prev];
+      if (isGrade) next[idx] = { ...next[idx], grades: { ...next[idx].grades, [field]: val } };
+      else next[idx] = { ...next[idx], [field]: val };
+      return next;
+    });
+  };
+
+  const kelasLengkap = `${kelas} ${pararel}`.trim();
+  const cetakSemester = (semester || "").split(" ")[0];
+  const enriched = enrichStudents(students, headers);
+  const sStats = subjectStats(students, headers);
+  const activeStudent = enriched[selectedIdx];
+
+  // SAVE / LOAD ARCHIVE
+  const handleSave = () => {
+    if (!kelas || !semester || !tahun || students.length === 0) {
+      showToast("❌ Lengkapi Kelas, Semester, Tahun & Data Siswa dulu"); return;
+    }
+    const entry = {
+      id: Date.now(),
+      savedAt: Date.now(),
+      label: `Kelas ${kelasLengkap} • Sem ${cetakSemester} • ${tahun}`,
+      sekolah, kota, guru, nip, kepsek, nipKepsek,
+      kelas, pararel, semester, tahun, tanggal,
+      students, headers, kkm, rawText
+    };
+    const next = [entry, ...archives].slice(0, 20);
+    setArchives(next);
+    // arsip in-memory
+    showToast("💾 Tersimpan di arsip lokal!"); setShowArchive(false);
+  };
+
+  const handleLoad = (arc) => {
+    setSekolah(arc.sekolah||""); setKota(arc.kota||""); setGuru(arc.guru||""); setNip(arc.nip||"");
+    setKepsek(arc.kepsek||""); setNipKepsek(arc.nipKepsek||"");
+    setKelas(arc.kelas||""); setPararel(arc.pararel||""); setSemester(arc.semester||"");
+    setTahun(arc.tahun||""); setTanggal(arc.tanggal||"");
+    setStudents(arc.students||[]); setHeaders(arc.headers||[]); setKkm(arc.kkm||{}); setRawText(arc.rawText||"");
+    setSelectedIdx(0); setShowArchive(false); setActiveTab("tabel");
+    showToast("📂 Arsip berhasil dimuat!");
+  };
+
+  const handleDeleteArc = (id) => {
+    const next = archives.filter(a => a.id !== id);
+    setArchives(next); // arsip in-memory
+    showToast("🗑️ Arsip dihapus");
+  };
+
+
+
+  // ─── HTML→DOC GENERATOR (tanpa library) ────────────────────────────────────
+  const predikat = (n) => n >= 90 ? "A" : n >= 80 ? "B" : n >= 70 ? "C" : n >= 60 ? "D" : "E";
+
+  const buildRaporHtml = (std, idx) => {
+    const ex = extraData[idx] || {};
+    const mapelList = headers;
+    const th = (t, opts="") => `<th style="background:#e8e8e8;border:1px solid #999;padding:4px 8px;font-weight:bold;${opts}">${t}</th>`;
+    const td = (t, opts="") => `<td style="border:1px solid #999;padding:4px 8px;${opts}">${t ?? "-"}</td>`;
+    const tblStyle = `border-collapse:collapse;width:100%;margin-bottom:12pt;font-family:'Times New Roman',serif;font-size:11pt;`;
+
+    const nilaiRows = mapelList.map((m, i) => {
+      const n = parseFloat(std.grades[m]);
+      const k = parseFloat(kkm[m]) || 75;
+      const ket = isNaN(n) ? "-" : n >= k ? "Tuntas" : "Belum Tuntas";
+      const warn = !isNaN(n) && n < k ? "color:red;" : "";
+      return `<tr>
+        ${td(i+1,"text-align:center;")}
+        ${td(m)}
+        ${td(kkm[m]||"75","text-align:center;")}
+        ${td(isNaN(n)?"-":n, `text-align:center;font-weight:bold;${warn}`)}
+        ${td(isNaN(n)?"-":terbilang(n))}
+        ${td(ket,`text-align:center;font-weight:bold;${warn}`)}
+      </tr>`;
+    }).join("");
+
+    const ekskulRows = Array.from({length:jumlahEkskul},(_,i)=>{
+      const nm = ex[`ekskul${i+1}`]; const vl = ex[`nilaiEkskul${i+1}`];
+      return nm ? `<tr>${td(nm)}${td(vl||"-","text-align:center;")}</tr>` : "";
+    }).join("");
+
+    const prestasiRows = Array.from({length:jumlahPrestasi},(_,i)=>{
+      const p = ex[`prestasi${i+1}`];
+      return p ? `<tr><td style="border:1px solid #999;padding:4px 8px;background:#fefce8;font-weight:bold;">${jumlahPrestasi>1?`Prestasi ${i+1}`:"Prestasi"}</td><td style="border:1px solid #999;padding:4px 8px;">${p}</td></tr>` : "";
+    }).join("");
+
+    const sikapSpiritual = ex.spiritual ? DESKRIPSI_SPIRITUAL[ex.spiritual] || ex.spiritual : "";
+    const sikapSosial = ex.sosial ? DESKRIPSI_SOSIAL[ex.sosial] || ex.sosial : "";
+
+    const n = std.avg;
+    const kelasNote = semester.startsWith("II") ? `<p style="font-weight:bold;color:${n>=70?"green":"red"};margin:8pt 0;">${n>=70?"✓ NAIK KELAS":"✗ TINGGAL KELAS"}</p>` : "";
+
+    return `
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="UTF-8">
+<title>Rapor ${std.nama}</title>
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->
+<style>
+  @page { size:21cm 29.7cm; margin:2cm; }
+  body { font-family:'Times New Roman',serif; font-size:11pt; }
+  table { border-collapse:collapse; width:100%; margin-bottom:10pt; }
+  th,td { border:1px solid #999; padding:4pt 8pt; }
+  h1 { font-size:16pt; text-align:center; margin:4pt 0; }
+  h2 { font-size:12pt; text-align:center; margin:2pt 0; }
+  h3 { font-size:11pt; margin:8pt 0 4pt 0; border-bottom:1px solid #333; padding-bottom:2pt; }
+  .kop { text-align:center; margin-bottom:12pt; border-bottom:2px solid black; padding-bottom:8pt; }
+  .info-tbl td { border:1px solid #999; }
+  .ttd { margin-top:24pt; }
+</style>
+</head><body>
+  <div class="kop">
+    <h1>${sekolah || "NAMA SEKOLAH"}</h1>
+    <h2>Jl. / Kota: ${kota || "-"}</h2>
+  </div>
+  <h2 style="text-align:center;margin-bottom:12pt;">LAPORAN HASIL ASESMEN SUMATIF TENGAH SEMESTER ${cetakSemester}</h2>
+
+  <table class="info-tbl" style="${tblStyle}">
+    <tr>
+      <td style="background:#f3f4f6;font-weight:bold;width:25%;">Nama Peserta Didik</td>
+      <td style="font-weight:bold;width:30%;text-transform:uppercase;">${singkatNama(std.nama)}</td>
+      <td style="background:#f3f4f6;font-weight:bold;width:20%;">Kelas</td>
+      <td>${kelasLengkap||"-"}</td>
+    </tr>
+    <tr>
+      <td style="background:#f3f4f6;font-weight:bold;">Nomor Induk</td>
+      <td>${std.nis||"-"}</td>
+      <td style="background:#f3f4f6;font-weight:bold;">Semester</td>
+      <td>${cetakSemester||"-"}</td>
+    </tr>
+    <tr>
+      <td style="background:#f3f4f6;font-weight:bold;">NISN</td>
+      <td>${std.nisn||"-"}</td>
+      <td style="background:#f3f4f6;font-weight:bold;">Tahun Pelajaran</td>
+      <td>${tahun||"-"}</td>
+    </tr>
+  </table>
+
+  <h3>NILAI HASIL BELAJAR</h3>
+  <table style="${tblStyle}">
+    <tr>
+      ${th("No.","text-align:center;width:5%;")}
+      ${th("Mata Pelajaran","width:25%;")}
+      ${th("KKM","text-align:center;width:8%;")}
+      ${th("Angka","text-align:center;width:8%;")}
+      ${th("Terbilang","width:30%;")}
+      ${th("Keterangan","text-align:center;width:14%;")}
+    </tr>
+    ${nilaiRows}
+    <tr>
+      ${td("Jumlah","text-align:center;font-weight:bold;background:#f9fafb;",)}
+      <td colspan="2" style="border:1px solid #999;background:#f9fafb;"></td>
+      ${td(std.total,"text-align:center;font-weight:bold;")}
+      ${td(terbilang(std.total),"colspan:2;")}
+      <td style="border:1px solid #999;"></td>
+    </tr>
+    <tr>
+      ${td("Rata-rata","text-align:center;font-weight:bold;background:#f9fafb;")}
+      <td colspan="2" style="border:1px solid #999;background:#f9fafb;"></td>
+      ${td(std.avg.toFixed(1).replace(".0",""),"text-align:center;font-weight:bold;")}
+      ${td(terbilang(Math.round(std.avg)))}
+      ${td(std.avg>=75?"Tuntas":"Belum Tuntas","text-align:center;font-weight:bold;")}
+    </tr>
+  </table>
+
+  ${sikapSpiritual||sikapSosial ? `
+  <h3>SIKAP</h3>
+  <table style="${tblStyle}">
+    ${sikapSpiritual ? `<tr><td style="border:1px solid #999;background:#faf5ff;font-weight:bold;width:30%;">Sikap Spiritual (${ex.spiritual})</td><td style="border:1px solid #999;">${sikapSpiritual}</td></tr>` : ""}
+    ${sikapSosial ? `<tr><td style="border:1px solid #999;background:#faf5ff;font-weight:bold;">Sikap Sosial (${ex.sosial})</td><td style="border:1px solid #999;">${sikapSosial}</td></tr>` : ""}
+  </table>` : ""}
+
+  ${ekskulRows ? `
+  <h3>KEGIATAN EKSTRAKURIKULER</h3>
+  <table style="${tblStyle}">
+    <tr>${th("Nama Kegiatan")}${th("Nilai / Keterangan","text-align:center;width:25%;")}</tr>
+    ${ekskulRows}
+  </table>` : ""}
+
+  ${prestasiRows ? `
+  <table style="${tblStyle}">
+    ${prestasiRows}
+    ${ex.pesan ? `<tr><td style="border:1px solid #999;background:#eff6ff;font-weight:bold;">${semester.startsWith("II")?"Saran Kenaikan Kelas":"Saran Guru"}</td><td style="border:1px solid #999;font-style:italic;">${ex.pesan}</td></tr>` : ""}
+  </table>` : ex.pesan ? `<table style="${tblStyle}"><tr><td style="border:1px solid #999;background:#eff6ff;font-weight:bold;">${semester.startsWith("II")?"Saran Kenaikan Kelas":"Saran Guru"}</td><td style="border:1px solid #999;font-style:italic;">${ex.pesan}</td></tr></table>` : ""}
+
+  ${kelasNote}
+
+  <h3>KEHADIRAN</h3>
+  <table style="${tblStyle}">
+    <tr>
+      ${th("Sakit","text-align:center;background:#fef2f2;")}
+      ${th("Izin","text-align:center;background:#fff7ed;")}
+      ${th("Tanpa Keterangan","text-align:center;")}
+    </tr>
+    <tr>
+      ${td(`${ex.sakit||"0"} hari`,"text-align:center;")}
+      ${td(`${ex.izin||"0"} hari`,"text-align:center;")}
+      ${td(`${ex.alpha||"0"} hari`,"text-align:center;")}
+    </tr>
+  </table>
+
+  <h3>PERTUMBUHAN FISIK</h3>
+  <table style="${tblStyle}">
+    <tr>${th("No.","text-align:center;width:6%;")}${th("Aspek yang Dinilai")}${th("Semester I","text-align:center;width:18%;")}${th("Semester II","text-align:center;width:18%;")}</tr>
+    <tr>${td("1","text-align:center;")}${td("Tinggi Badan (cm)")}${td(ex.tb1||"-","text-align:center;font-weight:bold;")}${td(ex.tb2||"-","text-align:center;font-weight:bold;")}</tr>
+    <tr>${td("2","text-align:center;")}${td("Berat Badan (kg)")}${td(ex.bb1||"-","text-align:center;font-weight:bold;")}${td(ex.bb2||"-","text-align:center;font-weight:bold;")}</tr>
+  </table>
+
+  <div class="ttd">
+    <table style="border-collapse:collapse;width:100%;border:none;">
+      <tr>
+        <td style="border:none;text-align:center;width:45%;">Orang Tua / Wali Murid</td>
+        <td style="border:none;width:10%;"></td>
+        <td style="border:none;text-align:center;width:45%;">${kota||"............"}, ${formatTanggal(tanggal)}<br/>Wali Kelas ${kelasLengkap}</td>
+      </tr>
+      <tr>
+        <td style="border:none;text-align:center;height:60pt;"></td>
+        <td style="border:none;"></td>
+        <td style="border:none;"></td>
+      </tr>
+      <tr>
+        <td style="border:none;text-align:center;border-top:1px solid #000;padding-top:4pt;">(................................)</td>
+        <td style="border:none;"></td>
+        <td style="border:none;text-align:center;border-top:1px solid #000;padding-top:4pt;font-weight:bold;">${guru||"................................"}<br/><span style="font-weight:normal;">NIP. ${nip||"-"}</span></td>
+      </tr>
+      <tr><td colspan="3" style="border:none;height:16pt;"></td></tr>
+      <tr>
+        <td colspan="3" style="border:none;text-align:center;">Mengetahui, Kepala Sekolah</td>
+      </tr>
+      <tr><td colspan="3" style="border:none;height:60pt;"></td></tr>
+      <tr>
+        <td colspan="3" style="border:none;text-align:center;border-top:1px solid #000;padding-top:4pt;font-weight:bold;">${kepsek||"................................"}<br/><span style="font-weight:normal;">NIP. ${nipKepsek||"-"}</span></td>
+      </tr>
+    </table>
+  </div>
+</body></html>`;
+  };
+
+  const downloadDoc = (html, filename) => {
+    const blob = new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a); URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadWord = async () => {
+    if (!activeStudent) return;
+    setIsExporting(true);
+    try {
+      const html = buildRaporHtml(activeStudent, selectedIdx);
+      downloadDoc(html, `Rapor_${activeStudent.nama.replace(/\s+/g,"_")}_${kelasLengkap.replace(/\s+/g,"_")}.doc`);
+    } catch(e) { alert("Gagal: " + e.message); }
+    setIsExporting(false);
+  };
+
+  const handleDownloadWordAll = async () => {
+    if (!students.length) return;
+    setIsExporting(true);
+    setExportProgress("Menyiapkan...");
+    try {
+      // Ekstrak body dari setiap rapor, gabung dengan page break
+      const bodies = enriched.map((std, i) => {
+        const html = buildRaporHtml(std, i);
+        // Ambil isi <body>...</body>
+        const match = html.match(/<body>([\s\S]*?)<\/body>/i);
+        return match ? match[1] : html;
+      });
+
+      const combined = `
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="UTF-8">
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
+<style>
+  @page { size:21cm 29.7cm; margin:2cm; }
+  body { font-family:'Times New Roman',serif; font-size:11pt; }
+  table { border-collapse:collapse; width:100%; margin-bottom:10pt; }
+  th,td { border:1px solid #999; padding:4pt 8pt; }
+  h1 { font-size:16pt; text-align:center; margin:4pt 0; }
+  h2 { font-size:12pt; text-align:center; margin:2pt 0; }
+  h3 { font-size:11pt; margin:8pt 0 4pt 0; border-bottom:1px solid #333; padding-bottom:2pt; }
+  .kop { text-align:center; margin-bottom:12pt; border-bottom:2px solid black; padding-bottom:8pt; }
+  .ttd { margin-top:24pt; }
+  .page-break { page-break-after:always; mso-special-character:line-break; }
+</style>
+</head><body>
+${bodies.map((b, i) => i < bodies.length - 1
+  ? `${b}<div class="page-break"></div>`
+  : b
+).join("\n")}
+</body></html>`;
+
+      setExportProgress("Mengunduh...");
+      downloadDoc(combined, `Semua_Rapor_Kelas_${kelasLengkap.replace(/\s+/g,"_")}.doc`);
+    } catch(e) { alert("Gagal: " + e.message); }
+    setIsExporting(false); setExportProgress("");
+  };
+
+  const handleDownloadRekapWord = async () => {
+    if (!students.length) return;
+    setIsExporting(true);
+    try {
+      const colW = Math.max(60, Math.floor(300 / Math.max(headers.length, 1)));
+      const nilaiHeaders = headers.map(m => `<th style="background:#e8e8e8;border:1px solid #999;padding:4pt 6pt;font-size:9pt;text-align:center;">${m}</th>`).join("");
+      const dataRows = enriched.map((std, i) => {
+        const nilaiCells = headers.map(m => {
+          const n = parseFloat(std.grades[m]);
+          const k = parseFloat(kkm[m])||75;
+          const warn = !isNaN(n)&&n<k ? "color:red;" : "";
+          return `<td style="border:1px solid #999;padding:3pt 5pt;text-align:center;font-size:9pt;${warn}">${isNaN(n)?"-":n}</td>`;
+        }).join("");
+        return `<tr>
+          <td style="border:1px solid #999;padding:3pt 5pt;text-align:center;font-size:9pt;">${i+1}</td>
+          <td style="border:1px solid #999;padding:3pt 5pt;font-size:9pt;">${std.nama}</td>
+          ${nilaiCells}
+        </tr>`;
+      }).join("");
+
+      const html = `
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta charset="UTF-8">
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
+<style>
+  @page { size:29.7cm 21cm landscape; margin:1.5cm; }
+  body { font-family:'Times New Roman',serif; font-size:10pt; }
+  table { border-collapse:collapse; width:100%; }
+  th,td { border:1px solid #999; padding:3pt 5pt; }
+</style>
+</head><body>
+  <h2 style="text-align:center;margin:0 0 4pt 0;">REKAP NILAI ASESMEN SUMATIF TENGAH SEMESTER</h2>
+  <p style="text-align:center;margin:0 0 4pt 0;">Kelas ${kelasLengkap} &nbsp;|&nbsp; Semester ${cetakSemester} &nbsp;|&nbsp; Tahun Pelajaran ${tahun} &nbsp;|&nbsp; ${sekolah||""}</p>
+  <table>
+    <tr>
+      <th style="background:#e8e8e8;border:1px solid #999;padding:4pt 6pt;text-align:center;width:4%;">No.</th>
+      <th style="background:#e8e8e8;border:1px solid #999;padding:4pt 6pt;width:20%;">Nama Siswa</th>
+      ${nilaiHeaders}
+    </tr>
+    ${dataRows}
+  </table>
+</body></html>`;
+      downloadDoc(html, `Rekap_Kelas_${kelasLengkap.replace(/\s+/g,"_")}.doc`);
+    } catch(e) { alert("Gagal rekap: " + e.message); }
+    setIsExporting(false);
+  };
+
+
+  // ─── RENDER ──────────────────────────────────────────────────────────────
+
+  const tabs = [
+    { key:"input",  label:"Input & Pengaturan", icon:"⚙️" },
+    { key:"olah",   label:"Olah Nilai", icon:"🧮", disabled: students.length === 0 || headers.length === 0, badge: students.length > 0 && headers.length > 0 ? "●" : null },
+    { key:"tabel",  label:"Verifikasi", icon:"📊", disabled: students.length === 0 },
+    { key:"rapor",  label:"Rapor Individu", icon:"📄", disabled: students.length === 0 },
+    { key:"rekap",  label:"Rekap Kelas", icon:"📋", disabled: students.length === 0 },
+  ];
+
+  return (
+    <div style={{ fontFamily:"'Segoe UI', system-ui, sans-serif", background:"#f4f6fb", minHeight:"100vh" }}>
+      <style>{`
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { margin:0; }
+        input, select, textarea { font-family:inherit; }
+        .card { background:#fff; border-radius:12px; border:1px solid #e4e8f0; }
+        .btn-primary { background:#2563eb; color:#fff; border:none; border-radius:8px; padding:9px 18px; font-size:14px; font-weight:600; cursor:pointer; transition:background .15s; }
+        .btn-primary:hover { background:#1d4ed8; }
+        .btn-secondary { background:#fff; color:#374151; border:1px solid #d1d5db; border-radius:8px; padding:9px 18px; font-size:14px; font-weight:600; cursor:pointer; }
+        .btn-secondary:hover { background:#f3f4f6; }
+        .btn-danger { background:#fff; color:#dc2626; border:1px solid #fca5a5; border-radius:8px; padding:6px 14px; font-size:13px; font-weight:600; cursor:pointer; }
+        .btn-danger:hover { background:#fee2e2; }
+        .btn-success { background:#16a34a; color:#fff; border:none; border-radius:8px; padding:9px 18px; font-size:14px; font-weight:600; cursor:pointer; }
+        .btn-success:hover { background:#15803d; }
+        .btn-purple { background:#7c3aed; color:#fff; border:none; border-radius:8px; padding:9px 18px; font-size:14px; font-weight:600; cursor:pointer; }
+        .btn-purple:hover { background:#6d28d9; }
+        label { font-size:13px; font-weight:600; color:#4b5563; display:block; margin-bottom:4px; }
+        input[type=text], input[type=date], input[type=number], select, textarea {
+          width:100%; padding:8px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:14px; color:#111827; background:#fff;
+        }
+        input:focus, select:focus, textarea:focus { outline:none; border-color:#2563eb; box-shadow:0 0 0 3px rgba(37,99,235,.15); }
+        textarea { resize:vertical; }
+        .section-title { font-size:11px; font-weight:700; color:#6b7280; text-transform:uppercase; letter-spacing:.06em; margin-bottom:12px; }
+        
+        /* PRINT AREA */
+        .kertas-a4 { width:210mm; min-height:297mm; background:#fff; position:relative; overflow:hidden; }
+        .kertas-rekap { min-width:297mm; min-height:210mm; background:#fff; position:relative; }
+        
+        #print-rapor:not(.pdf-mode) .kertas-a4 { box-shadow:0 8px 32px rgba(0,0,0,.12); margin-bottom:24px; }
+        #print-rekap:not(.pdf-mode-landscape) { box-shadow:0 8px 32px rgba(0,0,0,.12); }
+        
+        .pdf-mode { background:#fff !important; margin:0 !important; padding:0 !important; width:210mm !important; }
+        .pdf-mode .kertas-a4 { box-shadow:none !important; margin:0 !important; width:210mm !important; height:296mm !important; max-height:296mm !important; overflow:hidden !important; }
+        .pdf-mode-landscape { background:#fff !important; margin:0 !important; padding:0 !important; }
+
+        .page-break-after { page-break-after:always; }
+        
+        /* TABLE */
+        .rapor-table { width:100%; border-collapse:collapse; font-size:13px; font-family:serif; }
+        .rapor-table th, .rapor-table td { border:1px solid #000; padding:5px 8px; }
+        .rapor-table thead th { background:#f3f4f6; font-weight:700; text-align:center; }
+
+        /* OVERLAY */
+        .overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); backdrop-filter:blur(4px); z-index:100; display:flex; align-items:center; justify-content:center; }
+        
+        /* TABS */
+        .tab-bar { display:flex; background:#fff; border-radius:12px 12px 0 0; border:1px solid #e4e8f0; border-bottom:none; overflow:hidden; }
+        .tab-btn { flex:1; padding:14px 8px; border:none; background:transparent; font-size:13px; font-weight:600; color:#6b7280; cursor:pointer; transition:all .15s; border-bottom:3px solid transparent; }
+        .tab-btn:hover { background:#f9fafb; color:#374151; }
+        .tab-btn.active { color:#2563eb; border-bottom-color:#2563eb; background:#eff6ff; }
+        .tab-btn:disabled { opacity:.4; cursor:not-allowed; }
+        
+        /* BADGE */
+        .badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+        .badge-blue { background:#dbeafe; color:#1d4ed8; }
+        .badge-green { background:#dcfce7; color:#15803d; }
+        .badge-red { background:#fee2e2; color:#b91c1c; }
+        .badge-amber { background:#fef3c7; color:#92400e; }
+        .badge-gray { background:#f3f4f6; color:#374151; }
+
+        /* SCROLLABLE TABLE WRAPPER */
+        .tbl-wrap { overflow:auto; border:1px solid #e4e8f0; border-radius:8px; }
+        .verify-table { width:100%; border-collapse:collapse; font-size:13px; }
+        .verify-table th { background:#f8fafc; border:1px solid #e4e8f0; padding:8px 10px; font-weight:700; color:#374151; position:sticky; top:0; }
+        .verify-table td { border:1px solid #e4e8f0; padding:3px 4px; }
+        .verify-table tr:hover td { background:#f0f9ff; }
+        .cell-input { width:100%; background:transparent; border:none; outline:none; padding:5px 6px; text-align:center; font-size:13px; border-radius:4px; }
+        .cell-input:focus { background:#fff; box-shadow:0 0 0 2px #93c5fd; }
+        .cell-input.name-input { text-align:left; font-weight:600; min-width:180px; }
+      `}</style>
+
+      {/* ── MODE SD/SMP/SMA ─────────────────────────────────────────────────── */}
+      {(<>
+
+      {/* TOAST */}
+      {toast && (
+        <div style={{ position:"fixed", bottom:28, left:"50%", transform:"translateX(-50%)", background:"#1e293b", color:"#fff", padding:"12px 24px", borderRadius:999, fontWeight:600, fontSize:14, zIndex:9999, whiteSpace:"nowrap" }}>
+          {toast}
+        </div>
+      )}
+
+      {/* EXPORT OVERLAY */}
+      {isExporting && exportProgress && (
+        <div className="overlay">
+          <div style={{ background:"#fff", borderRadius:16, padding:"40px 48px", textAlign:"center" }}>
+            <div style={{ fontSize:40, marginBottom:12 }}>📤</div>
+            <div style={{ fontSize:20, fontWeight:700, marginBottom:4 }}>Mengekspor PDF</div>
+            <div style={{ fontSize:16, color:"#2563eb", fontWeight:600 }}>Siswa {exportProgress}</div>
+            <div style={{ fontSize:13, color:"#6b7280", marginTop:8 }}>Harap tunggu, jangan tutup halaman ini</div>
+          </div>
+        </div>
+      )}
+
+      {/* WELCOME GUIDE */}
+      {showGuide && (
+        <div className="overlay">
+          <div style={{ background:"#fff", borderRadius:16, maxWidth:560, width:"90%", border:"4px solid #dc2626", overflow:"hidden" }}>
+            <div style={{ background:"#dc2626", padding:"20px 28px" }}>
+              <div style={{ fontSize:22, fontWeight:800, color:"#fff", letterSpacing:".02em" }}>📋 PANDUAN PENGGUNAAN</div>
+            </div>
+            <div style={{ padding:"24px 28px" }}>
+              <ol style={{ paddingLeft:20, display:"flex", flexDirection:"column", gap:12, fontSize:14, color:"#374151", lineHeight:1.7 }}>
+                <li>
+                  <strong>⚙️ Langkah 1 — Identitas & Periode</strong><br/>
+                  <span style={{fontSize:13}}>Isi nama sekolah, kota, guru, kepala sekolah, kelas, semester, tahun pelajaran, dan tanggal rapor.</span>
+                </li>
+                <li>
+                  <strong>👤 Langkah 2 — Input Data Siswa</strong><br/>
+                  <span style={{fontSize:13}}>Paste dari Excel <strong>cukup 3 kolom</strong>: <code style={{background:"#f3f4f6",padding:"1px 5px",borderRadius:4}}>NIS · NISN · NAMA</code> — tanpa kolom nilai.</span>
+                </li>
+                <li>
+                  <strong>📚 Langkah 3 — Tambah Mata Pelajaran & KKM</strong><br/>
+                  <span style={{fontSize:13}}>Klik tombol <strong>+ Tambah Mapel</strong>, ketik nama mapel, lalu atur KKM tiap mapel.</span>
+                </li>
+                <li>
+                  <strong>🧮 Langkah 4 — Olah Nilai</strong><br/>
+                  <span style={{fontSize:13}}>Buka tab <strong>Olah Nilai</strong>, isi nilai <strong>Formatif Harian (×40%)</strong>, <strong>Sumatif Harian (×30%)</strong>, <strong>Sumatif Tengah Semester (×15%)</strong>, dan <strong>Sumatif Akhir Semester (×15%)</strong> per siswa per mapel. Nilai akhir & predikat otomatis terhitung.</span>
+                </li>
+                <li>
+                  <strong>✅ Langkah 5 — Terapkan ke Rapor</strong><br/>
+                  <span style={{fontSize:13}}>Klik <strong>Terapkan ke Rapor</strong> — nilai akhir otomatis masuk ke semua siswa.</span>
+                </li>
+                <li>
+                  <strong>📊 Langkah 6 — Verifikasi Data</strong><br/>
+                  <span style={{fontSize:13}}>Cek dan edit data di tab <strong>Verifikasi</strong>. Isi juga kolom <strong>Sikap</strong>, <strong>Ekskul</strong>, <strong>Prestasi</strong>, dan <strong>Saran</strong>.</span>
+                </li>
+                <li>
+                  <strong>📄 Langkah 7 — Cetak Rapor</strong><br/>
+                  <span style={{fontSize:13}}>Cetak <strong>rapor individu</strong> (Word per siswa atau semua sekaligus) dan <strong>rekap kelas</strong> format landscape.</span>
+                </li>
+                <li>
+                  <strong>💾 Langkah 8 — Simpan Arsip</strong><br/>
+                  <span style={{fontSize:13}}>Klik tombol <strong>Arsip</strong> di pojok kanan atas untuk menyimpan data kelas agar bisa dibuka kembali kapan saja.</span>
+                </li>
+              </ol>
+              <div style={{ marginTop:24, display:"flex", alignItems:"center", gap:10, background:"#f0fdf4", padding:"14px 18px", borderRadius:10, border:"1px solid #bbf7d0" }}>
+                <input type="checkbox" id="guide-ack" style={{ width:18, height:18, cursor:"pointer", accentColor:"#16a34a" }}
+                  onChange={e => e.target.checked && setShowGuide(false)} />
+                <label htmlFor="guide-ack" style={{ color:"#15803d", fontWeight:700, cursor:"pointer", marginBottom:0, fontSize:14 }}>
+                  Saya sudah membaca dan mengerti
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ARCHIVE DRAWER */}
+      {showArchive && (
+        <>
+          <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,.45)", zIndex:200 }} onClick={() => setShowArchive(false)} />
+          <div style={{ position:"fixed", top:0, right:0, width:420, maxWidth:"95vw", height:"100vh", background:"#fff", zIndex:201, display:"flex", flexDirection:"column", boxShadow:"-8px 0 32px rgba(0,0,0,.15)" }}>
+            <div style={{ background:"#1d4ed8", padding:"20px 24px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+              <div>
+                <div style={{ color:"#fff", fontSize:18, fontWeight:700 }}>💾 Arsip Data Lokal</div>
+                <div style={{ color:"#bfdbfe", fontSize:12, marginTop:2 }}>Tersimpan di browser Anda</div>
+              </div>
+              <button onClick={() => setShowArchive(false)} style={{ background:"none", border:"none", color:"#fff", fontSize:24, cursor:"pointer" }}>×</button>
+            </div>
+            <div style={{ padding:"16px", borderBottom:"1px solid #e4e8f0", display:"flex", gap:8 }}>
+              <button className="btn-success" style={{ flex:1 }} onClick={handleSave}>💾 Simpan Data Saat Ini</button>
+            </div>
+            <div style={{ flex:1, overflowY:"auto", padding:"12px 16px", display:"flex", flexDirection:"column", gap:10, background:"#f8fafc" }}>
+              {archives.length === 0 ? (
+                <div style={{ textAlign:"center", color:"#6b7280", padding:"48px 24px", background:"#fff", borderRadius:10, border:"1px solid #e4e8f0" }}>
+                  <div style={{ fontSize:36, marginBottom:8 }}>📭</div>
+                  <div style={{ fontWeight:600 }}>Belum ada arsip</div>
+                  <div style={{ fontSize:13, marginTop:4 }}>Simpan data kelas untuk melihatnya di sini</div>
+                </div>
+              ) : archives.map(arc => (
+                <div key={arc.id} className="card" style={{ padding:"14px 16px" }}>
+                  <div style={{ fontWeight:700, color:"#1d4ed8", fontSize:15 }}>{arc.label}</div>
+                  <div style={{ fontSize:12, color:"#6b7280", marginTop:4 }}>
+                    👥 {arc.students?.length || 0} siswa · 📚 {arc.headers?.length || 0} mapel
+                  </div>
+                  <div style={{ fontSize:11, color:"#9ca3af", marginTop:2 }}>
+                    📅 {new Date(arc.savedAt).toLocaleString("id-ID")}
+                  </div>
+                  <div style={{ display:"flex", gap:8, marginTop:10 }}>
+                    <button className="btn-primary" style={{ flex:1, padding:"7px 0", fontSize:13 }} onClick={() => handleLoad(arc)}>📂 Muat</button>
+                    <button className="btn-danger" onClick={() => handleDeleteArc(arc.id)}>Hapus</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* HEADER */}
+      <div style={{ background:"linear-gradient(135deg,#1e3a8a 0%,#2563eb 60%,#3b82f6 100%)", padding:"24px 0 0" }}>
+        <div style={{ maxWidth:1100, margin:"0 auto", padding:"0 20px" }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:20 }}>
+            <div>
+              <div style={{ color:"#bfdbfe", fontSize:12, fontWeight:700, letterSpacing:".1em", textTransform:"uppercase", marginBottom:6 }}>
+                Aplikasi Rapor Bayangan Sumatif
+              </div>
+              <h1 style={{ color:"#fff", fontSize:26, fontWeight:800, lineHeight:1.2, margin:0 }}>
+                Sumatif Tengah &amp; Akhir Semester
+              </h1>
+              <div style={{ color:"#93c5fd", fontSize:13, marginTop:4 }}>SD/SMP/SMA/SMK Semua Jenjang</div>
+              <div style={{ color:"#bfdbfe", fontSize:12, marginTop:8, display:"flex", alignItems:"center", gap:6 }}>
+                <span style={{ opacity:.7 }}>oleh</span>
+                <span style={{ fontWeight:700, color:"#e0f2fe", letterSpacing:".02em" }}>Bilqis Gaya Hasanah</span>
+                <span style={{ opacity:.5 }}>·</span>
+                <span style={{ opacity:.7 }}>EduGen Pro · Generator Kurikulum Merdeka</span>
+              </div>
+            </div>
+            <div style={{ display:"flex", gap:8, flexWrap:"wrap", justifyContent:"flex-end" }}>
+              <button className="btn-secondary" onClick={() => setShowArchive(true)} style={{ display:"flex", alignItems:"center", gap:6 }}>
+                💾 Arsip <span className="badge badge-blue" style={{ marginLeft:2 }}>{archives.length}</span>
+              </button>
+              <button className="btn-secondary" onClick={() => setShowGuide(true)}>❓ Panduan</button>
+            </div>
+          </div>
+
+          {/* TAB BAR */}
+          <div className="tab-bar">
+            {tabs.map(t => (
+              <button key={t.key} className={`tab-btn${activeTab===t.key?" active":""}`}
+                onClick={() => setActiveTab(t.key)} disabled={t.disabled}>
+                {t.icon} {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* CONTENT */}
+      <div style={{ maxWidth:1100, margin:"0 auto", padding:"24px 20px 48px" }}>
+
+        {/* ── TAB: INPUT ─────────────────────────────────────────────────── */}
+        {activeTab === "input" && (
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))", gap:20 }}>
+            {/* Identitas Sekolah */}
+            <div className="card" style={{ padding:"20px 24px" }}>
+              <div className="section-title">🏫 Identitas Sekolah & Guru</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+                <div>
+                  <label>Nama Sekolah</label>
+                  <input type="text" placeholder="SD MUHAMMADIYAH METRO PUSAT" value={sekolah} onChange={e => setSekolah(e.target.value)} />
+                </div>
+                <div>
+                  <label>Kota / Kabupaten</label>
+                  <input type="text" placeholder="KOTA METRO" value={kota} onChange={e => setKota(e.target.value)} />
+                </div>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+                  <div>
+                    <label>Kepala Sekolah</label>
+                    <input type="text" placeholder="Nama Kepsek" value={kepsek} onChange={e => setKepsek(e.target.value)} />
+                  </div>
+                  <div>
+                    <label>NIP Kepsek</label>
+                    <input type="text" placeholder="NIP" value={nipKepsek} onChange={e => setNipKepsek(e.target.value)} />
+                  </div>
+                </div>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+                  <div>
+                    <label>Guru Kelas</label>
+                    <input type="text" placeholder="Nama Guru" value={guru} onChange={e => setGuru(e.target.value)} />
+                  </div>
+                  <div>
+                    <label>NIP Guru</label>
+                    <input type="text" placeholder="NIP Guru" value={nip} onChange={e => setNip(e.target.value)} />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Periode */}
+            <div className="card" style={{ padding:"20px 24px" }}>
+              <div className="section-title">📅 Periode & Kelas</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+                  <div>
+                    <label>Kelas</label>
+                    <select value={kelas} onChange={e => setKelas(e.target.value)}>
+                      <option value="">-- Pilih --</option>
+                      {KELAS_LIST.map(k => <option key={k} value={k}>{k}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label>Pararel</label>
+                    <input type="text" placeholder="A / Mawar / 1 / (kosong)" value={pararel} onChange={e => setPararel(e.target.value)} />
+                  </div>
+                </div>
+                <div>
+                  <label>Semester</label>
+                  <select value={semester} onChange={e => setSemester(e.target.value)}>
+                    <option value="">-- Pilih --</option>
+                    {SEMESTER_LIST.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label>Tahun Pelajaran</label>
+                  <select value={tahun} onChange={e => setTahun(e.target.value)}>
+                    <option value="">-- Pilih --</option>
+                    {TAHUN_LIST.map(t => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label>Tanggal Rapor</label>
+                  <input type="date" value={tanggal} onChange={e => setTanggal(e.target.value)} />
+                </div>
+              </div>
+            </div>
+
+            {/* Banner info semester II */}
+            {semester.startsWith("II") && (
+              <div style={{ gridColumn:"1 / -1", background:"#fef3c7", border:"1px solid #fbbf24", borderRadius:10, padding:"14px 18px", display:"flex", gap:12, alignItems:"flex-start" }}>
+                <span style={{ fontSize:20 }}>⭐</span>
+                <div>
+                  <div style={{ fontWeight:700, color:"#92400e", fontSize:14, marginBottom:2 }}>Mode Semester II Aktif</div>
+                  <div style={{ fontSize:13, color:"#78350f", lineHeight:1.6 }}>
+                    Kolom <strong>Prestasi</strong> dan <strong>Pesan Kenaikan Kelas</strong> tersedia di tab Verifikasi. 
+                    Rapor akan menampilkan keterangan <em>Naik Kelas / Tinggal Kelas</em> dan pesan dengan style khusus.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Data Siswa — paste hanya NIS, NISN, NAMA */}
+            <div className="card" style={{ padding:"20px 24px", gridColumn:"1 / -1" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+                <div className="section-title" style={{ marginBottom:0 }}>👤 Data Siswa (Paste dari Excel)</div>
+                {students.length > 0 && (
+                  <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+                    <span className="badge badge-green">{students.length} siswa</span>
+                    <button className="btn-danger" onClick={() => { setRawText(""); setStudents([]); setHeaders([]); setKkm({}); setNilaiData({}); }}>× Bersihkan</button>
+                  </div>
+                )}
+              </div>
+              <div style={{ background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:8, padding:"10px 14px", fontSize:13, color:"#1e40af", marginBottom:12, lineHeight:1.7 }}>
+                📌 Paste cukup <strong>3 kolom saja</strong>: <strong>NIS · NISN · NAMA</strong><br/>
+                Nilai akan diisi di tab <strong>🧮 Olah Nilai</strong> per komponen (Formatif Harian, Sumatif Harian, Sumatif Tengah Semester, Sumatif Akhir Semester)
+              </div>
+              {/* Contoh format */}
+              <div style={{ marginBottom:12, overflowX:"auto", border:"1px solid #e4e8f0", borderRadius:8 }}>
+                <table style={{ fontSize:11, borderCollapse:"collapse", whiteSpace:"nowrap" }}>
+                  <thead>
+                    <tr style={{ background:"#107c41", color:"#fff" }}>
+                      {["No. Induk","NISN","Nama Siswa"].map(h => (
+                        <th key={h} style={{ border:"1px solid #185c37", padding:"5px 14px", fontWeight:600 }}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[["3991","0753010980","SITI NURHALIZA"],
+                      ["3992","0753010981","RIZKY RAMADHAN"]].map((row, ri) => (
+                      <tr key={ri} style={{ background: ri%2===0?"#e6f2eb":"#fff" }}>
+                        {row.map((c, ci) => <td key={ci} style={{ border:"1px solid #d1d5db", padding:"4px 14px" }}>{c}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <textarea
+                rows={5}
+                placeholder="Paste di sini... (cukup 3 kolom: NIS, NISN, NAMA)"
+                value={rawText}
+                onChange={e => handlePaste(e.target.value)}
+                style={{ fontFamily:"monospace", fontSize:12, background:"#fafafa" }}
+              />
+              {students.length > 0 && (
+                <div style={{ marginTop:12, padding:"10px 14px", background:"#f0fdf4", borderRadius:8, border:"1px solid #bbf7d0", fontSize:13, color:"#15803d", fontWeight:600 }}>
+                  ✅ {students.length} siswa dimuat. Lanjut ke langkah berikutnya →
+                </div>
+              )}
+            </div>
+
+            {/* Mata Pelajaran & KKM */}
+            <div className="card" style={{ padding:"20px 24px", gridColumn:"1 / -1" }}>
+              <div style={{ marginBottom:14 }}>
+                <div className="section-title" style={{ marginBottom:10 }}>📚 Daftar Mata Pelajaran & KKM</div>
+                <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
+                  <input
+                    type="text"
+                    placeholder="Nama mata pelajaran, contoh: Matematika"
+                    value={newMapelInput}
+                    onChange={e => setNewMapelInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key !== "Enter") return;
+                      const n = newMapelInput.trim();
+                      if (!n) return;
+                      if (headers.includes(n)) { showToast("Mapel sudah ada!"); return; }
+                      setHeaders(prev => [...prev, n]);
+                      setKkm(prev => ({ ...prev, [n]: "75" }));
+                      setStudents(prev => prev.map(s => ({ ...s, grades: { ...s.grades, [n]: "" } })));
+                      setNewMapelInput("");
+                      showToast(`✅ Mapel "${n}" ditambahkan`);
+                    }}
+                    style={{ flex:1, minWidth:220 }}
+                  />
+                  <button className="btn-primary" style={{ fontSize:13, padding:"8px 18px", whiteSpace:"nowrap" }}
+                    onClick={() => {
+                      const n = newMapelInput.trim();
+                      if (!n) { showToast("Ketik nama mapel dulu!"); return; }
+                      if (headers.includes(n)) { showToast("Mapel sudah ada!"); return; }
+                      setHeaders(prev => [...prev, n]);
+                      setKkm(prev => ({ ...prev, [n]: "75" }));
+                      setStudents(prev => prev.map(s => ({ ...s, grades: { ...s.grades, [n]: "" } })));
+                      setNewMapelInput("");
+                      showToast(`✅ Mapel "${n}" ditambahkan`);
+                    }}>
+                    + Tambah Mapel
+                  </button>
+                </div>
+                <div style={{ fontSize:12, color:"#9ca3af", marginTop:6 }}>Ketik nama mapel lalu klik tombol atau tekan Enter</div>
+              </div>
+              {headers.length === 0 ? (
+                <div style={{ textAlign:"center", padding:"24px", color:"#9ca3af", fontSize:14, background:"#f9fafb", borderRadius:8, border:"1px dashed #d1d5db" }}>
+                  Belum ada mata pelajaran. Klik <strong>+ Tambah Mapel</strong> untuk menambahkan.
+                </div>
+              ) : (
+                <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(160px,1fr))", gap:10 }}>
+                  {headers.map(m => (
+                    <div key={m} style={{ background:"#fffbeb", border:"1px solid #fde68a", borderRadius:8, padding:"10px 12px", position:"relative" }}>
+                      <button onClick={() => {
+                          const newH = headers.filter(h => h !== m);
+                          setHeaders(newH);
+                          setKkm(prev => { const n={...prev}; delete n[m]; return n; });
+                          setStudents(prev => prev.map(s => { const g={...s.grades}; delete g[m]; return {...s,grades:g}; }));
+                          setNilaiData(prev => { const n={...prev}; delete n[m]; return n; });
+                        }}
+                        style={{ position:"absolute", top:4, right:6, background:"none", border:"none", color:"#ef4444", cursor:"pointer", fontSize:14, fontWeight:700, lineHeight:1 }}>×</button>
+                      <div style={{ fontSize:11, fontWeight:700, color:"#92400e", marginBottom:6, paddingRight:14, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }} title={m}>{m}</div>
+                      <div style={{ fontSize:10, color:"#9ca3af", marginBottom:4 }}>KKM</div>
+                      <input type="number" min="0" max="100" style={{ textAlign:"center", fontWeight:700, padding:"5px 6px" }}
+                        value={kkm[m] || ""} onChange={e => setKkm(prev => ({ ...prev, [m]: e.target.value }))} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {headers.length > 0 && students.length > 0 && (
+                <div style={{ marginTop:16 }}>
+                  <button className="btn-success" onClick={() => setActiveTab("olah")}>
+                    Lanjut ke Olah Nilai 🧮 →
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+
+        {/* ── TAB: OLAH NILAI ──────────────────────────────────────────────── */}
+        {activeTab === "olah" && students.length > 0 && headers.length > 0 && (
+          <div style={{ display:"flex", flexDirection:"column", gap:20 }}>
+
+            {/* Panel pengaturan jumlah kolom & bobot */}
+            <div className="card" style={{ padding:"18px 24px" }}>
+              <div style={{ fontWeight:700, fontSize:14, color:"#374151", marginBottom:14 }}>⚙️ Pengaturan Komponen Nilai</div>
+              <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))", gap:16 }}>
+
+                {/* Jumlah kolom */}
+                <div style={{ background:"#eff6ff", borderRadius:10, padding:"14px 16px", border:"1px solid #bfdbfe" }}>
+                  <div style={{ fontWeight:700, color:"#1e40af", fontSize:13, marginBottom:10 }}>📋 Jumlah Kolom</div>
+                  <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                      <label style={{ marginBottom:0, fontSize:13, color:"#374151" }}>Asesmen Formatif Harian (AF)</label>
+                      <select style={{ width:60 }} value={jumlahAF} onChange={e => setJumlahAF(Number(e.target.value))}>
+                        {[1,2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </div>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                      <label style={{ marginBottom:0, fontSize:13, color:"#374151" }}>Asesmen Sumatif Harian (SH)</label>
+                      <select style={{ width:60 }} value={jumlahSH} onChange={e => setJumlahSH(Number(e.target.value))}>
+                        {[1,2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bobot */}
+                <div style={{ background:"#fefce8", borderRadius:10, padding:"14px 16px", border:"1px solid #fde68a" }}>
+                  <div style={{ fontWeight:700, color:"#92400e", fontSize:13, marginBottom:10 }}>
+                    ⚖️ Bobot (%) — Total: <span style={{ color: (bobotAF+bobotSH+bobotSTS+bobotSAS)===100?"#16a34a":"#dc2626" }}>{bobotAF+bobotSH+bobotSTS+bobotSAS}%</span>
+                  </div>
+                  <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}>
+                    {[["AF", bobotAF, setBobotAF,"#dbeafe"],["SH", bobotSH, setBobotSH,"#dcfce7"],["ASTS", bobotSTS, setBobotSTS,"#fef3c7"],["ASAS", bobotSAS, setBobotSAS,"#fce7f3"]].map(([lbl,val,setter,bg]) => (
+                      <div key={lbl} style={{ background:bg, borderRadius:6, padding:"6px 10px", display:"flex", alignItems:"center", justifyContent:"space-between", gap:6 }}>
+                        <span style={{ fontSize:12, fontWeight:700 }}>{lbl}</span>
+                        <input type="number" min="0" max="100" style={{ width:52, textAlign:"center", padding:"3px 4px", fontSize:13, fontWeight:700 }}
+                          value={val} onChange={e => setter(Number(e.target.value))} />
+                        <span style={{ fontSize:11, color:"#6b7280" }}>%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Legenda */}
+                <div style={{ background:"#f0fdf4", borderRadius:10, padding:"14px 16px", border:"1px solid #bbf7d0" }}>
+                  <div style={{ fontWeight:700, color:"#15803d", fontSize:13, marginBottom:10 }}>📌 Keterangan</div>
+                  <div style={{ fontSize:12, color:"#374151", lineHeight:2 }}>
+                    <div><span style={{ background:"#dbeafe", padding:"1px 6px", borderRadius:4, fontWeight:700 }}>AF</span> Asesmen Formatif Harian</div>
+                    <div><span style={{ background:"#dcfce7", padding:"1px 6px", borderRadius:4, fontWeight:700 }}>SH</span> Asesmen Sumatif Harian</div>
+                    <div><span style={{ background:"#fef3c7", padding:"1px 6px", borderRadius:4, fontWeight:700 }}>ASTS</span> Asesmen Sumatif Tengah Semester</div>
+                    <div><span style={{ background:"#fce7f3", padding:"1px 6px", borderRadius:4, fontWeight:700 }}>ASAS</span> Asesmen Sumatif Akhir Semester</div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            {/* Tabel per mapel */}
+            {headers.map(mapel => (
+              <div key={mapel} className="card" style={{ padding:"16px 20px", overflow:"hidden" }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
+                  <div style={{ fontWeight:700, fontSize:15, color:"#1d4ed8" }}>📚 {mapel}
+                    <span style={{ marginLeft:8, fontSize:12, color:"#6b7280", fontWeight:400 }}>KKM: {kkm[mapel]||75}</span>
+                  </div>
+                  <div style={{ fontSize:11, color:"#9ca3af" }}>
+                    NA = (RataAF×{bobotAF}% + RataSH×{bobotSH}% + ASTS×{bobotSTS}% + ASAS×{bobotSAS}%) ÷ {bobotAF+bobotSH+bobotSTS+bobotSAS}%
+                  </div>
+                </div>
+                <div style={{ overflowX:"auto" }}>
+                  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+                    <thead>
+                      <tr>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", width:32, textAlign:"center", background:"#f8fafc" }} rowSpan={2}>No</th>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", minWidth:150, textAlign:"left", background:"#f8fafc" }} rowSpan={2}>Nama Siswa</th>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", textAlign:"center", background:"#dbeafe", color:"#1e40af", fontWeight:700 }} colSpan={jumlahAF+1}>
+                          Asesmen Formatif Harian (AF)
+                        </th>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", textAlign:"center", background:"#dcfce7", color:"#15803d", fontWeight:700 }} colSpan={jumlahSH+1}>
+                          Asesmen Sumatif Harian (SH)
+                        </th>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", textAlign:"center", background:"#fef3c7", color:"#92400e", fontWeight:700, minWidth:60, fontSize:10 }} rowSpan={2}>Asm. Sumatif Tengah Sem.</th>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", textAlign:"center", background:"#fce7f3", color:"#9d174d", fontWeight:700, minWidth:60, fontSize:10 }} rowSpan={2}>Asm. Sumatif Akhir Sem.</th>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", textAlign:"center", background:"#7c3aed", color:"#fff", fontWeight:700, minWidth:60 }} rowSpan={2}>NA</th>
+                        <th style={{ border:"1px solid #e4e8f0", padding:"7px 8px", textAlign:"center", background:"#6d28d9", color:"#fff", fontWeight:700, minWidth:110 }} rowSpan={2}>Keterangan</th>
+                      </tr>
+                      <tr>
+                        {Array.from({length:jumlahAF},(_,i) => (
+                          <th key={i} style={{ border:"1px solid #e4e8f0", padding:"5px 4px", textAlign:"center", background:"#eff6ff", minWidth:52 }}>AF{i+1}</th>
+                        ))}
+                        <th style={{ border:"1px solid #e4e8f0", padding:"5px 4px", textAlign:"center", background:"#bfdbfe", fontWeight:700, minWidth:52 }}>Rata</th>
+                        {Array.from({length:jumlahSH},(_,i) => (
+                          <th key={i} style={{ border:"1px solid #e4e8f0", padding:"5px 4px", textAlign:"center", background:"#f0fdf4", minWidth:52 }}>SH{i+1}</th>
+                        ))}
+                        <th style={{ border:"1px solid #e4e8f0", padding:"5px 4px", textAlign:"center", background:"#bbf7d0", fontWeight:700, minWidth:52 }}>Rata</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {students.map((std, si) => {
+                        const d    = getNilaiSiswa(mapel, si);
+                        const rAF  = rataArr(d.af  || []);
+                        const rSH  = rataArr(d.sh  || []);
+                        const hasil = hitungNilaiAkhir(mapel, si);
+                        const pred  = hasil !== null ? getKeterangan(hasil, kkm[mapel]||75) : "-";
+                        const predColor = pred==="Sangat Baik"?"#15803d":pred==="Baik"?"#1d4ed8":pred==="Cukup"?"#92400e":pred==="Perlu Bimbingan"?"#dc2626":"#9ca3af";
+                        const cellStyle = (bg) => ({ border:"1px solid #e4e8f0", padding:"2px 2px", background:bg });
+                        const inp = (val, onChange, bg) => (
+                          <input type="number" min="0" max="100"
+                            style={{ width:48, textAlign:"center", border:"none", background:"transparent", padding:"5px 2px", fontSize:12, outline:"none" }}
+                            value={val||""}
+                            onChange={onChange}
+                            onFocus={e => e.target.style.background=bg}
+                            onBlur={e  => e.target.style.background="transparent"}
+                          />
+                        );
+                        return (
+                          <tr key={si} style={{ background: si%2===0?"#fff":"#f9fafb" }}>
+                            <td style={{ border:"1px solid #e4e8f0", padding:"4px", textAlign:"center", color:"#9ca3af", fontSize:11 }}>{si+1}</td>
+                            <td style={{ border:"1px solid #e4e8f0", padding:"4px 8px", fontWeight:600, textTransform:"uppercase", fontSize:12 }}>{std.nama}</td>
+
+                            {/* AF kolom */}
+                            {Array.from({length:jumlahAF},(_,hi) => (
+                              <td key={hi} style={cellStyle("#eff6ff")}>
+                                {inp((d.af||[])[hi], e => setNilaiSiswa(mapel,si,"af",e.target.value,hi), "#bfdbfe")}
+                              </td>
+                            ))}
+                            <td style={{ border:"1px solid #e4e8f0", padding:"4px 6px", textAlign:"center", fontWeight:700, background:"#bfdbfe", color:"#1e40af", fontSize:12 }}>
+                              {rAF !== null ? (
+                                <span title={`Rata dari ${(d.af||[]).filter(v=>v!=="").length} nilai terisi`}>
+                                  {rAF.toFixed(1)}
+                                  <span style={{fontSize:9,color:"#6b7280",display:"block",fontWeight:400}}>n={(d.af||[]).filter(v=>v!=="").length}</span>
+                                </span>
+                              ) : "-"}
+                            </td>
+
+                            {/* SH kolom */}
+                            {Array.from({length:jumlahSH},(_,hi) => (
+                              <td key={hi} style={cellStyle("#f0fdf4")}>
+                                {inp((d.sh||[])[hi], e => setNilaiSiswa(mapel,si,"sh",e.target.value,hi), "#86efac")}
+                              </td>
+                            ))}
+                            <td style={{ border:"1px solid #e4e8f0", padding:"4px 6px", textAlign:"center", fontWeight:700, background:"#bbf7d0", color:"#15803d", fontSize:12 }}>
+                              {rSH !== null ? (
+                                <span title={`Rata dari ${(d.sh||[]).filter(v=>v!=="").length} nilai terisi`}>
+                                  {rSH.toFixed(1)}
+                                  <span style={{fontSize:9,color:"#6b7280",display:"block",fontWeight:400}}>n={(d.sh||[]).filter(v=>v!=="").length}</span>
+                                </span>
+                              ) : "-"}
+                            </td>
+
+                            {/* STS */}
+                            <td style={cellStyle("#fef9c3")}>
+                              {inp(d.sts, e => setNilaiSiswa(mapel,si,"sts",e.target.value), "#fde047")}
+                            </td>
+
+                            {/* SAS */}
+                            <td style={cellStyle("#fce7f3")}>
+                              {inp(d.sas, e => setNilaiSiswa(mapel,si,"sas",e.target.value), "#f9a8d4")}
+                            </td>
+
+                            {/* NA & Keterangan */}
+                            <td style={{ border:"1px solid #e4e8f0", padding:"4px 6px", textAlign:"center", fontWeight:800, fontSize:14, background:"#ede9fe", color:"#7c3aed" }}>
+                              {hasil !== null ? hasil : "-"}
+                            </td>
+                            <td style={{ border:"1px solid #e4e8f0", padding:"4px 6px", textAlign:"center", fontWeight:700, fontSize:13, background:"#ede9fe", color:predColor }}>
+                              {pred}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+
+            {/* Tombol terapkan */}
+            <div className="card" style={{ padding:"16px 24px", display:"flex", justifyContent:"space-between", alignItems:"center", gap:10, flexWrap:"wrap" }}>
+              <div style={{ fontSize:13, color:"#6b7280" }}>
+                Pastikan bobot total = <strong>100%</strong> sebelum menerapkan nilai
+              </div>
+              <div style={{ display:"flex", gap:10 }}>
+                <button className="btn-secondary" onClick={() => setActiveTab("input")}>← Kembali</button>
+                <button className="btn-success" onClick={handleTerapkanNilai}
+                  disabled={(bobotAF+bobotSH+bobotSTS+bobotSAS)!==100}
+                  style={{ fontSize:14, padding:"10px 28px", opacity:(bobotAF+bobotSH+bobotSTS+bobotSAS)!==100?0.5:1 }}>
+                  ✅ Terapkan Semua Nilai ke Rapor
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── TAB: TABEL VERIFIKASI ──────────────────────────────────────── */}
+        {activeTab === "tabel" && students.length > 0 && (
+          <div className="card" style={{ padding:"20px 24px", overflow:"hidden" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+              <div>
+                <h2 style={{ fontSize:18, fontWeight:700, color:"#111827", margin:0 }}>Verifikasi & Edit Data</h2>
+                <div style={{ fontSize:13, color:"#6b7280", marginTop:2 }}>Klik sel untuk mengedit langsung ✏️</div>
+              </div>
+              <div style={{ display:"flex", gap:8 }}>
+                <span className="badge badge-green">{students.length} siswa</span>
+                <span className="badge badge-blue">{headers.length} mapel</span>
+              </div>
+            </div>
+            <div className="tbl-wrap" style={{ maxHeight:500 }}>
+              <table className="verify-table">
+                <thead>
+                  <tr>
+                    <th style={{ width:40 }} rowSpan={2}>No</th>
+                    <th style={{ width:80 }} rowSpan={2}>NIS</th>
+                    <th style={{ width:110 }} rowSpan={2}>NISN</th>
+                    <th style={{ minWidth:200 }} rowSpan={2}>Nama Siswa</th>
+                    {headers.map((m, i) => <th key={i} style={{ minWidth:80 }} rowSpan={2}>{m}</th>)}
+                    {Array.from({length:jumlahPrestasi},(_,i)=>(
+                      <th key={`pr${i}`} style={{ minWidth:160, background:"#fefce8" }} rowSpan={2}>Prestasi {jumlahPrestasi>1?i+1:""}</th>
+                    ))}
+                    {Array.from({length:jumlahEkskul},(_,i)=>[
+                      <th key={`en${i}`} style={{ minWidth:160, background:"#f0fdf4" }} rowSpan={2}>Ekskul {i+1}</th>,
+                      <th key={`ev${i}`} style={{ minWidth:100, background:"#f0fdf4" }} rowSpan={2}>Nilai {i+1}</th>
+                    ])}
+                    <th style={{ minWidth:200, background:"#eff6ff" }} rowSpan={2}>Saran Guru</th>
+                    <th style={{ minWidth:70, background:"#fef2f2" }} rowSpan={2}>Sakit</th>
+                    <th style={{ minWidth:70, background:"#fff7ed" }} rowSpan={2}>Izin</th>
+                    <th style={{ minWidth:80, background:"#f9fafb" }} rowSpan={2}>Tanpa Ket.</th>
+                    <th colSpan={2} style={{ background:"#e0f2fe", textAlign:"center" }}>Tinggi Badan (cm)</th>
+                    <th colSpan={2} style={{ background:"#fce7f3", textAlign:"center" }}>Berat Badan (kg)</th>
+                    <th style={{ minWidth:120, background:"#fdf4ff" }} rowSpan={2}>Sikap Spiritual</th>
+                    <th style={{ minWidth:120, background:"#fdf4ff" }} rowSpan={2}>Sikap Sosial</th>
+                  </tr>
+                  <tr>
+                    <th style={{ minWidth:70, background:"#e0f2fe" }}>Sem I</th>
+                    <th style={{ minWidth:70, background:"#bae6fd" }}>Sem II</th>
+                    <th style={{ minWidth:70, background:"#fce7f3" }}>Sem I</th>
+                    <th style={{ minWidth:70, background:"#fbcfe8" }}>Sem II</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((std, si) => (
+                    <tr key={si}>
+                      <td style={{ textAlign:"center", color:"#6b7280", fontSize:12 }}>{si+1}</td>
+                      <td><input className="cell-input" value={std.nis} onChange={e => handleEditStudent(si,"nis",e.target.value)} /></td>
+                      <td><input className="cell-input" value={std.nisn} onChange={e => handleEditStudent(si,"nisn",e.target.value)} /></td>
+                      <td><input className="cell-input name-input" value={std.nama} onChange={e => handleEditStudent(si,"nama",e.target.value.toUpperCase())} /></td>
+                      {headers.map((m, mi) => (
+                        <td key={mi}><input className="cell-input" value={std.grades[m]} onChange={e => handleEditStudent(si, m, e.target.value, true)} /></td>
+                      ))}
+                      {Array.from({length:jumlahPrestasi},(_,i)=>(
+                        <td key={`pr${i}`}><input className="cell-input" style={{ minWidth:150, textAlign:"left" }} placeholder="Juara kelas, dll" value={(extraData[si]||{})[`prestasi${i+1}`]||""} onChange={e => handleExtraData(si,`prestasi${i+1}`,e.target.value)} /></td>
+                      ))}
+                      {Array.from({length:jumlahEkskul},(_,i)=>[
+                        <td key={`en${i}`}><input className="cell-input" style={{ minWidth:160, textAlign:"left" }} placeholder={i===0?"Pramuka":"Futsal"} value={(extraData[si]||{})[`ekskul${i+1}`]||""} onChange={e => handleExtraData(si,`ekskul${i+1}`,e.target.value)} /></td>,
+                        <td key={`ev${i}`}><input className="cell-input" style={{ minWidth:90, textAlign:"center" }} placeholder="Baik" value={(extraData[si]||{})[`nilaiEkskul${i+1}`]||""} onChange={e => handleExtraData(si,`nilaiEkskul${i+1}`,e.target.value)} /></td>
+                      ])}
+                      <td><input className="cell-input" style={{ minWidth:190, textAlign:"left" }} placeholder="Tingkatkan semangat belajarnya..." value={(extraData[si]||{}).pesan||""} onChange={e => handleExtraData(si,"pesan",e.target.value)} /></td>
+                      <td><input className="cell-input" type="number" min="0" style={{ minWidth:60, textAlign:"center" }} placeholder="0" value={(extraData[si]||{}).sakit||""} onChange={e => handleExtraData(si,"sakit",e.target.value)} /></td>
+                      <td><input className="cell-input" type="number" min="0" style={{ minWidth:60, textAlign:"center" }} placeholder="0" value={(extraData[si]||{}).izin||""} onChange={e => handleExtraData(si,"izin",e.target.value)} /></td>
+                      <td><input className="cell-input" type="number" min="0" style={{ minWidth:60, textAlign:"center" }} placeholder="0" value={(extraData[si]||{}).alpha||""} onChange={e => handleExtraData(si,"alpha",e.target.value)} /></td>
+                      <td><input className="cell-input" type="number" min="0" style={{ minWidth:60, textAlign:"center" }} placeholder="120" value={(extraData[si]||{}).tb1||""} onChange={e => handleExtraData(si,"tb1",e.target.value)} /></td>
+                      <td><input className="cell-input" type="number" min="0" style={{ minWidth:60, textAlign:"center" }} placeholder="121" value={(extraData[si]||{}).tb2||""} onChange={e => handleExtraData(si,"tb2",e.target.value)} /></td>
+                      <td><input className="cell-input" type="number" min="0" style={{ minWidth:60, textAlign:"center" }} placeholder="30" value={(extraData[si]||{}).bb1||""} onChange={e => handleExtraData(si,"bb1",e.target.value)} /></td>
+                      <td><input className="cell-input" type="number" min="0" style={{ minWidth:60, textAlign:"center" }} placeholder="31" value={(extraData[si]||{}).bb2||""} onChange={e => handleExtraData(si,"bb2",e.target.value)} /></td>
+                      <td>
+                        <select className="cell-input" style={{ minWidth:110, textAlign:"center", cursor:"pointer" }} value={(extraData[si]||{}).spiritual||""} onChange={e => handleExtraData(si,"spiritual",e.target.value)}>
+                          <option value="">-- Pilih --</option>
+                          {Object.entries(SKALA_SIKAP).map(([k,v]) => <option key={k} value={k}>{k} - {v}</option>)}
+                        </select>
+                      </td>
+                      <td>
+                        <select className="cell-input" style={{ minWidth:110, textAlign:"center", cursor:"pointer" }} value={(extraData[si]||{}).sosial||""} onChange={e => handleExtraData(si,"sosial",e.target.value)}>
+                          <option value="">-- Pilih --</option>
+                          {Object.entries(SKALA_SIKAP).map(([k,v]) => <option key={k} value={k}>{k} - {v}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ marginTop:16, display:"flex", gap:10, flexWrap:"wrap", alignItems:"center" }}>
+              <button className="btn-primary" onClick={() => setActiveTab("rapor")}>Lihat Rapor Individu →</button>
+              <button className="btn-purple" onClick={() => setActiveTab("rekap")}>Lihat Rekap Kelas →</button>
+              <div style={{ marginLeft:"auto", display:"flex", gap:10, flexWrap:"wrap" }}>
+                <div style={{ display:"flex", alignItems:"center", gap:8, background:"#fefce8", border:"1px solid #fde68a", borderRadius:8, padding:"6px 12px" }}>
+                  <span style={{ fontSize:13, fontWeight:600, color:"#92400e" }}>🏆 Prestasi:</span>
+                  <button onClick={() => setJumlahPrestasi(j => Math.max(1,j-1))}
+                    style={{ width:28, height:28, borderRadius:6, border:"1px solid #fcd34d", background:"#fff", color:"#92400e", fontSize:16, fontWeight:700, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>−</button>
+                  <span style={{ fontSize:15, fontWeight:700, color:"#92400e", minWidth:18, textAlign:"center" }}>{jumlahPrestasi}</span>
+                  <button onClick={() => setJumlahPrestasi(j => Math.min(5,j+1))}
+                    style={{ width:28, height:28, borderRadius:6, border:"1px solid #fcd34d", background:"#fff", color:"#92400e", fontSize:16, fontWeight:700, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>+</button>
+                </div>
+                <div style={{ display:"flex", alignItems:"center", gap:8, background:"#f0fdf4", border:"1px solid #bbf7d0", borderRadius:8, padding:"6px 12px" }}>
+                  <span style={{ fontSize:13, fontWeight:600, color:"#15803d" }}>🏅 Ekskul:</span>
+                  <button onClick={() => setJumlahEkskul(j => Math.max(1,j-1))}
+                    style={{ width:28, height:28, borderRadius:6, border:"1px solid #86efac", background:"#fff", color:"#15803d", fontSize:16, fontWeight:700, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>−</button>
+                  <span style={{ fontSize:15, fontWeight:700, color:"#15803d", minWidth:18, textAlign:"center" }}>{jumlahEkskul}</span>
+                  <button onClick={() => setJumlahEkskul(j => Math.min(6,j+1))}
+                    style={{ width:28, height:28, borderRadius:6, border:"1px solid #86efac", background:"#fff", color:"#15803d", fontSize:16, fontWeight:700, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── TAB: RAPOR INDIVIDU ────────────────────────────────────────── */}
+        {activeTab === "rapor" && students.length > 0 && activeStudent && (
+          <div>
+            {/* Toolbar */}
+            <div className="card" style={{ padding:"16px 20px", marginBottom:20, display:"flex", flexWrap:"wrap", gap:12, alignItems:"center", justifyContent:"space-between" }}>
+              <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
+                <label style={{ marginBottom:0, whiteSpace:"nowrap" }}>Pilih Siswa:</label>
+                <select style={{ width:"auto", minWidth:220 }} value={selectedIdx} onChange={e => setSelectedIdx(Number(e.target.value))} disabled={isExporting}>
+                  {students.map((s, i) => <option key={i} value={i}>{i+1}. {s.nama}</option>)}
+                </select>
+              </div>
+              <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+                <button className="btn-primary" onClick={handleDownloadWord} disabled={isExporting}>
+                  {isExporting ? "⏳ Memproses..." : "📄 Unduh Word (1 Siswa)"}
+                </button>
+                <button className="btn-success" onClick={handleDownloadWordAll} disabled={isExporting}>
+                  {isExporting ? `⏳ ${exportProgress}` : "📄 Unduh Word Semua (1 File)"}
+                </button>
+                <button className="btn-secondary" onClick={() => setShowArchive(true)}>💾 Simpan Arsip</button>
+              </div>
+            </div>
+
+            {/* Preview area */}
+            <div style={{ display:"flex", justifyContent:"center", overflowX:"auto" }}>
+              <div id="print-rapor">
+                <div className="kertas-a4 page-break-after" style={{ padding:"20mm", boxSizing:"border-box", fontFamily:"serif" }}>
+                  {/* Watermark */}
+                  <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", opacity:.08, pointerEvents:"none", zIndex:0, overflow:"hidden" }}>
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/9/9d/Logo_Tut_Wuri_Handayani.png/320px-Logo_Tut_Wuri_Handayani.png"
+                      alt="" crossOrigin="anonymous" style={{ width:"70%", height:"auto", objectFit:"contain", filter:"grayscale(1)" }} />
+                  </div>
+
+                  <div style={{ position:"relative", zIndex:1 }}>
+                    {/* Header rapor */}
+                    <div style={{ textAlign:"center", marginBottom:20 }}>
+                      <div style={{ fontSize:28, fontWeight:800, letterSpacing:".08em", marginBottom:4 }}>RAPOR</div>
+                      <div style={{ fontSize:15, fontWeight:700, marginBottom:2 }}>HASIL ASESMEN SUMATIF TENGAH SEMESTER {cetakSemester}</div>
+                      <div style={{ fontSize:14, fontWeight:600 }}>{sekolah}{kota ? ` — ${kota}` : ""}</div>
+                      <hr style={{ borderTop:"3px solid #000", marginTop:12 }} />
+                    </div>
+
+                    {/* Info siswa */}
+                    <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13, marginBottom:16, fontFamily:"serif" }}>
+                      <tbody>
+                        <tr>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", width:"20%", background:"#f3f4f6", fontWeight:700 }}>Nama Peserta Didik</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", width:"30%", fontWeight:700, textTransform:"uppercase" }}>{singkatNama(activeStudent.nama)}</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", width:"16%", background:"#f3f4f6", fontWeight:700 }}>Kelas</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", fontWeight:700 }}>{kelasLengkap || "-"}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", background:"#f3f4f6", fontWeight:700 }}>Nomor Induk</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px" }}>{activeStudent.nis}</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", background:"#f3f4f6", fontWeight:700 }}>Semester</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px" }}>{cetakSemester || "-"}</td>
+                        </tr>
+                        <tr>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", background:"#f3f4f6", fontWeight:700 }}>NISN</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px" }}>{activeStudent.nisn}</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px", background:"#f3f4f6", fontWeight:700 }}>Tahun Pelajaran</td>
+                          <td style={{ border:"1px solid #000", padding:"5px 10px" }}>{tahun || "-"}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    {/* Tabel nilai */}
+                    <table className="rapor-table">
+                      <thead>
+                        <tr>
+                          <th rowSpan={2} style={{ width:32 }}>No.</th>
+                          <th rowSpan={2} style={{ textAlign:"left", minWidth:160 }}>Mata Pelajaran</th>
+                          <th rowSpan={2} style={{ width:48 }}>KKM</th>
+                          <th colSpan={3}>Pencapaian Siswa</th>
+                        </tr>
+                        <tr>
+                          <th style={{ width:52 }}>Angka</th>
+                          <th style={{ minWidth:120 }}>Huruf</th>
+                          <th style={{ minWidth:130 }}>Keterangan</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {headers.map((m, i) => {
+                          const n = parseFloat(activeStudent.grades[m]);
+                          const k = kkm[m] || "75";
+                          return (
+                            <tr key={i}>
+                              <td style={{ textAlign:"center" }}>{i+1}</td>
+                              <td>{m}</td>
+                              <td style={{ textAlign:"center" }}>{k}</td>
+                              <td style={{ textAlign:"center", fontWeight:700 }}>{!isNaN(n) ? n : "-"}</td>
+                              <td style={{ textTransform:"capitalize" }}>{!isNaN(n) ? terbilang(n) : "-"}</td>
+                              <td style={{ textAlign:"center", fontWeight:700, color: getKeterangan(n,k)==="Perlu Bimbingan"?"#dc2626":"#000" }}>{getKeterangan(n, k)}</td>
+                            </tr>
+                          );
+                        })}
+                        <tr style={{ fontWeight:700 }}>
+                          <td colSpan={3} style={{ textAlign:"center" }}>Jumlah</td>
+                          <td style={{ textAlign:"center" }}>{activeStudent.total}</td>
+                          <td colSpan={2} style={{ textTransform:"capitalize" }}>{terbilang(activeStudent.total)}</td>
+                        </tr>
+                        <tr style={{ fontWeight:700 }}>
+                          <td colSpan={3} style={{ textAlign:"center" }}>Rata-rata</td>
+                          <td style={{ textAlign:"center" }}>{activeStudent.avg.toFixed(1).replace(".0","")}</td>
+                          <td style={{ textTransform:"capitalize" }}>{terbilang(Math.round(activeStudent.avg))}</td>
+                          <td style={{ textAlign:"center" }}>{getKeterangan(activeStudent.avg, "75")}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    {/* A. SIKAP — tampil jika ada data */}
+                    {((extraData[selectedIdx]||{}).spiritual || (extraData[selectedIdx]||{}).sosial) && (
+                      <div style={{ marginTop:16, border:"1px solid #000", fontSize:13, fontFamily:"serif" }}>
+                        <div style={{ background:"#f3f4f6", padding:"6px 12px", fontWeight:700, borderBottom:"1px solid #000", letterSpacing:".04em" }}>
+                          A. SIKAP
+                        </div>
+                        {(extraData[selectedIdx]||{}).spiritual && (
+                          <div style={{ display:"flex", borderBottom:(extraData[selectedIdx]||{}).sosial?"1px solid #000":"none" }}>
+                            <div style={{ background:"#faf5ff", padding:"7px 12px", fontWeight:700, width:180, flexShrink:0, borderRight:"1px solid #000", fontSize:12 }}>
+                              1. Sikap Spiritual<br/>
+                              <span style={{ fontWeight:400, color:"#7c3aed", fontSize:13 }}>({(extraData[selectedIdx]||{}).spiritual} — {SKALA_SIKAP[(extraData[selectedIdx]||{}).spiritual]})</span>
+                            </div>
+                            <div style={{ padding:"8px 12px", flex:1, lineHeight:1.7 }}>
+                              {DESKRIPSI_SPIRITUAL[(extraData[selectedIdx]||{}).spiritual]}
+                            </div>
+                          </div>
+                        )}
+                        {(extraData[selectedIdx]||{}).sosial && (
+                          <div style={{ display:"flex" }}>
+                            <div style={{ background:"#faf5ff", padding:"7px 12px", fontWeight:700, width:180, flexShrink:0, borderRight:"1px solid #000", fontSize:12 }}>
+                              2. Sikap Sosial<br/>
+                              <span style={{ fontWeight:400, color:"#7c3aed", fontSize:13 }}>({(extraData[selectedIdx]||{}).sosial} — {SKALA_SIKAP[(extraData[selectedIdx]||{}).sosial]})</span>
+                            </div>
+                            <div style={{ padding:"8px 12px", flex:1, lineHeight:1.7 }}>
+                              {DESKRIPSI_SOSIAL[(extraData[selectedIdx]||{}).sosial]}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Ekstrakurikuler — tampil jika ada data */}
+                    {Array.from({length:jumlahEkskul}).some((_,i)=>(extraData[selectedIdx]||{})[`ekskul${i+1}`]) && (
+                      <div style={{ marginTop:16, border:"1px solid #000", fontSize:13, fontFamily:"serif" }}>
+                        <div style={{ background:"#f3f4f6", padding:"6px 12px", fontWeight:700, borderBottom:"1px solid #000", textAlign:"center", letterSpacing:".04em" }}>
+                          KEGIATAN EKSTRAKURIKULER
+                        </div>
+                        <div style={{ display:"flex", background:"#f9fafb", borderBottom:"1px solid #000" }}>
+                          <div style={{ flex:2, padding:"5px 10px", fontWeight:700, borderRight:"1px solid #000" }}>Nama Kegiatan</div>
+                          <div style={{ flex:1, padding:"5px 10px", fontWeight:700, textAlign:"center" }}>Nilai / Keterangan</div>
+                        </div>
+                        {Array.from({length:jumlahEkskul},(_,i)=>{
+                          const nama = (extraData[selectedIdx]||{})[`ekskul${i+1}`];
+                          const nilai = (extraData[selectedIdx]||{})[`nilaiEkskul${i+1}`];
+                          const isLast = i === jumlahEkskul - 1 || !Array.from({length:jumlahEkskul-i-1}).some((__,j)=>(extraData[selectedIdx]||{})[`ekskul${i+j+2}`]);
+                          return nama ? (
+                            <div key={i} style={{ display:"flex", borderBottom:isLast?"none":"1px solid #000" }}>
+                              <div style={{ flex:2, padding:"6px 10px", borderRight:"1px solid #000" }}>{nama}</div>
+                              <div style={{ flex:1, padding:"6px 10px", textAlign:"center" }}>{nilai || "-"}</div>
+                            </div>
+                          ) : null;
+                        })}
+                      </div>
+                    )}
+
+                    {/* Prestasi & Saran */}
+                    {(Array.from({length:jumlahPrestasi}).some((_,i)=>(extraData[selectedIdx]||{})[`prestasi${i+1}`]) || (extraData[selectedIdx]||{}).pesan) && (
+                      <div style={{ marginTop:12, border:"1px solid #000", fontSize:13, fontFamily:"serif" }}>
+                        {Array.from({length:jumlahPrestasi},(_,i)=>{
+                          const val = (extraData[selectedIdx]||{})[`prestasi${i+1}`];
+                          return val ? (
+                            <div key={i} style={{ display:"flex", borderBottom:"1px solid #000" }}>
+                              <div style={{ background:"#f3f4f6", padding:"7px 12px", fontWeight:700, width:160, flexShrink:0, borderRight:"1px solid #000" }}>
+                                {jumlahPrestasi > 1 ? `Prestasi ${i+1}` : "Prestasi"}
+                              </div>
+                              <div style={{ padding:"7px 12px", flex:1 }}>{val}</div>
+                            </div>
+                          ) : null;
+                        })}
+                        {(extraData[selectedIdx]||{}).pesan && (
+                          <div style={{ display:"flex" }}>
+                            <div style={{ background:"#f3f4f6", padding:"7px 12px", fontWeight:700, width:160, flexShrink:0, borderRight:"1px solid #000" }}>
+                              {semester.startsWith("II") ? "Saran Kenaikan Kelas" : "Saran Guru"}
+                            </div>
+                            <div style={{ padding:"7px 12px", flex:1, fontStyle:"italic", color: semester.startsWith("II") ? "#1d4ed8" : "#374151" }}>
+                              {(extraData[selectedIdx]||{}).pesan}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Keterangan naik/tinggal kelas — khusus semester II */}
+                    {semester.startsWith("II") && (
+                      <div style={{ marginTop:12, border:"1px solid #000", display:"flex", fontSize:13, fontFamily:"serif" }}>
+                        <div style={{ background:"#fef9c3", padding:"7px 12px", fontWeight:700, width:160, flexShrink:0, borderRight:"1px solid #000" }}>Keterangan</div>
+                        <div style={{ padding:"7px 12px", flex:1, fontWeight:700, color: activeStudent.avg >= 70 ? "#15803d" : "#dc2626" }}>
+                          {activeStudent.avg >= 70 ? "NAIK KELAS" : "TINGGAL KELAS"}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Kehadiran */}
+                    <div style={{ marginTop:12, border:"1px solid #000", fontSize:13, fontFamily:"serif" }}>
+                      <div style={{ background:"#f3f4f6", padding:"6px 12px", fontWeight:700, borderBottom:"1px solid #000", letterSpacing:".04em" }}>
+                        KEHADIRAN
+                      </div>
+                      <div style={{ display:"flex" }}>
+                        {[["Sakit", (extraData[selectedIdx]||{}).sakit, "#fef2f2"],["Izin", (extraData[selectedIdx]||{}).izin, "#fff7ed"],["Tanpa Keterangan", (extraData[selectedIdx]||{}).alpha, "#f9fafb"]].map(([label, val, bg], i, arr) => (
+                          <div key={label} style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", padding:"8px 10px", background:bg, borderRight: i < arr.length-1 ? "1px solid #000" : "none" }}>
+                            <div style={{ fontSize:11, color:"#6b7280", marginBottom:4 }}>{label}</div>
+                            <div style={{ fontSize:16, fontWeight:700 }}>{val || "0"} <span style={{ fontSize:11, fontWeight:400 }}>hari</span></div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Pertumbuhan Fisik */}
+                    <div style={{ marginTop:12, border:"1px solid #000", fontSize:13, fontFamily:"serif" }}>
+                      <div style={{ background:"#f3f4f6", padding:"6px 12px", fontWeight:700, borderBottom:"1px solid #000", letterSpacing:".04em" }}>
+                        PERTUMBUHAN FISIK
+                      </div>
+                      <div style={{ display:"flex", background:"#f8fafc", borderBottom:"1px solid #000" }}>
+                        <div style={{ width:32, padding:"5px 8px", textAlign:"center", fontWeight:700, borderRight:"1px solid #000", flexShrink:0 }}>No.</div>
+                        <div style={{ flex:1, padding:"5px 10px", fontWeight:700, borderRight:"1px solid #000" }}>Aspek yang Dinilai</div>
+                        <div style={{ width:90, padding:"5px 8px", fontWeight:700, textAlign:"center", borderRight:"1px solid #000" }}>Semester I</div>
+                        <div style={{ width:90, padding:"5px 8px", fontWeight:700, textAlign:"center" }}>Semester II</div>
+                      </div>
+                      {[
+                        ["1", "Tinggi Badan (cm)", (extraData[selectedIdx]||{}).tb1, (extraData[selectedIdx]||{}).tb2],
+                        ["2", "Berat Badan (kg)",  (extraData[selectedIdx]||{}).bb1, (extraData[selectedIdx]||{}).bb2],
+                      ].map(([no, label, s1, s2], i, arr) => (
+                        <div key={no} style={{ display:"flex", borderBottom: i < arr.length-1 ? "1px solid #000" : "none" }}>
+                          <div style={{ width:32, padding:"6px 8px", textAlign:"center", borderRight:"1px solid #000", flexShrink:0 }}>{no}</div>
+                          <div style={{ flex:1, padding:"6px 10px", borderRight:"1px solid #000" }}>{label}</div>
+                          <div style={{ width:90, padding:"6px 8px", textAlign:"center", borderRight:"1px solid #000", fontWeight:700 }}>{s1 || "-"}</div>
+                          <div style={{ width:90, padding:"6px 8px", textAlign:"center", fontWeight:700 }}>{s2 || "-"}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Tanda tangan */}
+                    <div style={{ marginTop:40, fontSize:13, fontFamily:"serif" }}>
+                      {/* Baris 1: Orang Tua (kiri) & Wali Kelas (kanan) */}
+                      <div style={{ display:"flex", justifyContent:"space-between" }}>
+                        <div style={{ width:"38%", textAlign:"center" }}>
+                          <div style={{ marginBottom:64 }}>Orang Tua / Wali Murid</div>
+                          <div style={{ borderBottom:"1px solid #000", width:160, margin:"0 auto" }} />
+                          <div style={{ marginTop:4 }}>(.................................)</div>
+                        </div>
+                        <div style={{ width:"38%", textAlign:"center" }}>
+                          <div>{kota ? kota : "............"}, {formatTanggal(tanggal)}</div>
+                          <div style={{ marginBottom:48 }}>Wali Kelas {kelasLengkap}</div>
+                          <div style={{ fontWeight:700, textDecoration:"underline" }}>{guru || ".............................."}</div>
+                          <div>NIP. {nip || "........................."}</div>
+                        </div>
+                      </div>
+                      {/* Baris 2: Kepala Sekolah (tengah/center) */}
+                      <div style={{ display:"flex", justifyContent:"center", marginTop:32 }}>
+                        <div style={{ width:"38%", textAlign:"center" }}>
+                          <div style={{ marginBottom:4 }}>Mengetahui,</div>
+                          <div style={{ marginBottom:48 }}>Kepala Sekolah</div>
+                          <div style={{ fontWeight:700, textDecoration:"underline" }}>{kepsek || ".............................."}</div>
+                          <div>NIP. {nipKepsek || "........................."}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── TAB: REKAP KELAS ──────────────────────────────────────────── */}
+        {activeTab === "rekap" && students.length > 0 && (
+          <div>
+            <div className="card" style={{ padding:"16px 20px", marginBottom:20, display:"flex", justifyContent:"space-between", alignItems:"center", flexWrap:"wrap", gap:12 }}>
+              <div style={{ color:"#374151", fontWeight:500, fontSize:14 }}>Rekap nilai kelas — format landscape A4</div>
+              <div style={{ display:"flex", gap:8 }}>
+                <button className="btn-secondary" onClick={() => setShowArchive(true)}>💾 Simpan Arsip</button>
+                <button className="btn-purple" onClick={handleDownloadRekapWord} disabled={isExporting}>
+                  {isExporting ? "⏳ Memproses..." : "📄 Unduh Word Rekap"}
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowX:"auto", display:"flex", justifyContent:"center" }}>
+              <div id="print-rekap" className="kertas-rekap" style={{ padding:"16mm", boxSizing:"border-box", fontFamily:"serif" }}>
+                <div style={{ textAlign:"center", marginBottom:16 }}>
+                  <div style={{ fontSize:16, fontWeight:800, textDecoration:"underline", marginBottom:4 }}>
+                    REKAP NILAI ASESMEN SUMATIF TENGAH SEMESTER
+                  </div>
+                  <div style={{ fontSize:15, fontWeight:700 }}>{sekolah}</div>
+                  <div style={{ display:"flex", justifyContent:"space-between", marginTop:10, fontSize:12, fontWeight:600 }}>
+                    <span>Kelas: {kelasLengkap || "-"} | Semester: {cetakSemester || "-"}</span>
+                    <span>Tahun Pelajaran: {tahun || "-"}</span>
+                  </div>
+                </div>
+
+                <table style={{ width:"100%", borderCollapse:"collapse", fontSize:10, fontFamily:"serif" }}>
+                  <thead>
+                    <tr style={{ textAlign:"center" }}>
+                      <th style={{ border:"1px solid #000", background:"#f3f4f6", padding:4, width:28 }} rowSpan={2}>No</th>
+                      <th style={{ border:"1px solid #000", background:"#f3f4f6", padding:4, minWidth:140, textAlign:"left" }} rowSpan={2}>Nama</th>
+                      <th style={{ border:"1px solid #000", background:"#f3f4f6", padding:4 }} colSpan={headers.length}>Mata Pelajaran</th>
+                      <th style={{ border:"1px solid #000", background:"#f3f4f6", padding:4, width:52 }} rowSpan={2}>Rata-rata</th>
+                      <th style={{ border:"1px solid #000", background:"#f3f4f6", padding:4, width:40 }} rowSpan={2}>Rangk</th>
+                    </tr>
+                    <tr style={{ textAlign:"center" }}>
+                      {headers.map((m, i) => <th key={i} style={{ border:"1px solid #000", background:"#f3f4f6", padding:4, maxWidth:60, fontWeight:600 }}>{m}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {enriched.map((std, i) => (
+                      <tr key={i} style={{ textAlign:"center" }}>
+                        <td style={{ border:"1px solid #000", padding:3 }}>{i+1}</td>
+                        <td style={{ border:"1px solid #000", padding:3, textAlign:"left", textTransform:"uppercase", whiteSpace:"nowrap" }}>{std.nama}</td>
+                        {headers.map((m, mi) => <td key={mi} style={{ border:"1px solid #000", padding:3 }}>{std.grades[m] || "-"}</td>)}
+                        <td style={{ border:"1px solid #000", padding:3, fontWeight:700 }}>{std.avg.toFixed(1).replace(".0","")}</td>
+                        <td style={{ border:"1px solid #000", padding:3, fontWeight:700 }}>{std.rank}</td>
+                      </tr>
+                    ))}
+                    {[["Rata-rata", sStats, s => s.avg], ["Tertinggi", sStats, s => s.max], ["Terendah", sStats, s => s.min]].map(([label, stats, getter]) => (
+                      <tr key={label} style={{ fontWeight:700, textAlign:"center", background:"#f9fafb" }}>
+                        <td style={{ border:"1px solid #000", padding:3 }} colSpan={2}>{label}</td>
+                        {headers.map((m, i) => <td key={i} style={{ border:"1px solid #000", padding:3 }}>{getter(stats[m])}</td>)}
+                        <td style={{ border:"1px solid #000", padding:3 }} colSpan={2} />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div style={{ marginTop:32, display:"flex", justifyContent:"space-between", fontSize:11 }}>
+                  <div style={{ width:"38%", textAlign:"center" }}>
+                    <div style={{ marginBottom:48 }}>Mengetahui,<br/>Kepala Sekolah</div>
+                    <div style={{ fontWeight:700, textDecoration:"underline" }}>{kepsek || ".............................."}</div>
+                    <div>NIP. {nipKepsek || "........................."}</div>
+                  </div>
+                  <div style={{ width:"38%", textAlign:"center" }}>
+                    <div>{kota ? kota : "............"}, {formatTanggal(tanggal)}</div>
+                    <div style={{ marginBottom:48 }}>Guru Kelas {kelasLengkap}</div>
+                    <div style={{ fontWeight:700, textDecoration:"underline" }}>{guru || ".............................."}</div>
+                    <div>NIP. {nip || "........................."}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+      </div>
+
+      </>)}
+      {/* FOOTER SD */}
+      <div style={{ background:"#f8fafc", borderTop:"1px solid #e4e8f0", padding:"32px 20px 24px", textAlign:"center" }}>
+        <div style={{ fontSize:11, fontWeight:700, letterSpacing:".12em", color:"#6b7280", textTransform:"uppercase", marginBottom:16 }}>
+          Follow &amp; Support Developer
+        </div>
+        <div style={{ display:"flex", justifyContent:"center", gap:10, flexWrap:"wrap", marginBottom:20 }}>
+          {[
+            { path:"M12.315 2c2.43 0 2.784.013 3.808.06 1.064.049 1.791.218 2.427.465a4.902 4.902 0 011.772 1.153 4.902 4.902 0 011.153 1.772c.247.636.416 1.363.465 2.427.048 1.024.06 1.378.06 3.808v.63c0 2.43-.012 2.784-.06 3.808-.049 1.064-.218 1.791-.465 2.427a4.902 4.902 0 01-1.153 1.772 4.902 4.902 0 01-1.772 1.153c-.636.247-1.363.416-2.427.465-1.024.048-1.378.06-3.808.06h-.63c-2.43 0-2.784-.012-3.808-.06-1.064-.049-1.791-.218-2.427-.465a4.902 4.902 0 01-1.772-1.153 4.902 4.902 0 01-1.153-1.772c-.247-.636-.416-1.363-.465-2.427-.047-1.024-.06-1.378-.06-3.808v-.63c0-2.43.013-2.784.06-3.808.049-1.064.218-1.791.465-2.427a4.902 4.902 0 011.153-1.772A4.902 4.902 0 015.45 2.525c.636-.247 1.363-.416 2.427-.465C8.901 2.013 9.256 2 11.685 2h.63zm-.081 1.802h-.468c-2.456 0-2.784.011-3.807.058-.975.045-1.504.207-1.857.344-.467.182-.8.398-1.15.748-.35.35-.566.683-.748 1.15-.137.353-.3.882-.344 1.857-.047 1.023-.058 1.351-.058 3.807v.468c0 2.456.011 2.784.058 3.807.045.975.207 1.504.344 1.857.182.466.399.8.748 1.15.35.35.683.566 1.15.748.353.137.882.3 1.857.344 1.054.048 1.37.058 4.041.058h.08c2.597 0 2.917-.01 3.96-.058.976-.045 1.505-.207 1.858-.344.466-.182.8-.398 1.15-.748.35-.35.566-.683.748-1.15.137-.353.3-.882.344-1.857.048-1.055.058-1.37.058-4.041v-.08c0-2.597-.01-2.917-.058-3.96-.045-.976-.207-1.505-.344-1.858a3.097 3.097 0 00-.748-1.15 3.098 3.098 0 00-1.15-.748c-.353-.137-.882-.3-1.857-.344-1.023-.047-1.351-.058-3.807-.058zM12 6.865a5.135 5.135 0 110 10.27 5.135 5.135 0 010-10.27zm0 1.802a3.333 3.333 0 100 6.666 3.333 3.333 0 000-6.666zm5.338-3.205a1.2 1.2 0 110 2.4 1.2 1.2 0 010-2.4z", label:"Instagram", href:"https://www.instagram.com/bilqisgayahasanah?igsh=MTBjZzJ1YnNwM2V4dQ%3D%3D&utm_source=qr" },
+            { path:"M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z", label:"Facebook", href:"https://www.facebook.com/share/1F4qcXn17z/?mibextid=wwXIfr" },
+            { path:"M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.27 6.27 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V8.69a8.17 8.17 0 004.78 1.52V6.75a4.85 4.85 0 01-1.01-.06z", label:"TikTok", href:"https://www.tiktok.com/@guru.pembelajar?_r=1&_t=ZS-95qljmeBNVx" },
+            { path:"M23.495 6.205a3.007 3.007 0 00-2.088-2.088c-1.87-.501-9.396-.501-9.396-.501s-7.507-.01-9.396.501A3.007 3.007 0 00.527 6.205a31.247 31.247 0 00-.522 5.805 31.247 31.247 0 00.522 5.783 3.007 3.007 0 002.088 2.088c1.868.502 9.396.502 9.396.502s7.506 0 9.396-.502a3.007 3.007 0 002.088-2.088 31.247 31.247 0 00.5-5.783 31.247 31.247 0 00-.5-5.805zM9.609 15.601V8.408l6.264 3.602z", label:"YouTube", href:"https://youtube.com/@guru.pembelajar02?si=ScTpoWLe5M8CnyMl" },
+          ].map(({ path, label, href }) => (
+            <a key={label} href={href} target="_blank" rel="noreferrer"
+              style={{ display:"inline-flex", alignItems:"center", gap:8, padding:"9px 18px", border:"1px solid #d1d5db", borderRadius:999, fontSize:13, fontWeight:600, color:"#374151", background:"#fff", cursor:"pointer", textDecoration:"none", transition:"all .15s" }}
+              onMouseEnter={e => { e.currentTarget.style.borderColor="#0d9488"; e.currentTarget.style.color="#0d9488"; }}
+              onMouseLeave={e => { e.currentTarget.style.borderColor="#d1d5db"; e.currentTarget.style.color="#374151"; }}
+            >
+              <svg viewBox="0 0 24 24" style={{ width:15, height:15, fill:"currentColor", flexShrink:0 }}>
+                <path d={path} />
+              </svg>
+              {label}
+            </a>
+          ))}
+        </div>
+        <div style={{ fontSize:12, color:"#9ca3af" }}>
+          © 2026 Bilqis Gaya Hasanah · EduGen Pro · Generator Kurikulum Merdeka
+        </div>
+      </div>
+
+    </div>
+  );
+}
